@@ -65,7 +65,7 @@ async def test_unavailable_shell_has_actionable_error(lookup, ticker):
     provider.return_value = create_error_fallback(ticker)
     response = await client.get(f"/api/stock/{ticker}")
     assert response.status_code == 503
-    assert "AAPL for Apple" in response.json()["detail"]
+    assert "Check the ticker symbol" in response.json()["detail"]
     assert "NoneType" not in response.text
 
 

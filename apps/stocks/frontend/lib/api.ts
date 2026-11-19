@@ -24,10 +24,23 @@ import type {
   FinancialAnalysisReport,
 } from '@/types/stock';
 
+export interface StockSearchExample {
+  symbol: string;
+  company_name: string;
+  source_url: string;
+  checked_at: string;
+}
+
+export const fetchStockSearchExample = async (signal?: AbortSignal): Promise<StockSearchExample | null> => {
+  const res = await apiFetch(`${API_BASE}/api/stock/search-example`, { signal });
+  await requireOk(res, 'Search example is unavailable');
+  return res.json();
+};
+
 export const fetchStock = async (ticker: string): Promise<StockData> => {
   const symbol = ticker.trim().toUpperCase();
   if (!/^[A-Z0-9]{1,10}$/.test(symbol)) {
-    throw new Error('Enter a ticker symbol of 1–10 letters or digits, such as AAPL for Apple.');
+    throw new Error('Enter a ticker symbol of 1–10 letters or digits.');
   }
   const res = await apiFetch(`${API_BASE}/api/stock/${encodeURIComponent(symbol)}`);
   await requireOk(res, 'Failed to fetch stock data');

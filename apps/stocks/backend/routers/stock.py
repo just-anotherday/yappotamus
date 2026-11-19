@@ -8,6 +8,7 @@ from backend.lib.tickers import normalize_ticker
 from backend.lib.market_data_normalization import normalize_market_data_payload
 from backend.models.stock import StockResponse
 from backend.services.hybrid_data_service import get_hybrid_stock_price as get_stock_price
+from backend.services.stock_search_example import get_stock_search_example
 
 router = APIRouter(prefix="/api/stock", tags=["stock"])
 logger = logging.getLogger(__name__)
@@ -30,6 +31,12 @@ async def _get_stock_price_safe(ticker: str) -> Dict[str, Any]:
         )
 
 
+@router.get("/search-example")
+async def stock_search_example():
+    """Return the latest global market-cap leader, or no example if unavailable."""
+    return await get_stock_search_example()
+
+
 @router.get("/{ticker}", response_model=StockResponse)
 async def get_stock(ticker: str):
     """Fetch full stock data for a single ticker via hybrid service (Finnhub primary, yfinance fallback)."""
@@ -41,7 +48,7 @@ async def get_stock(ticker: str):
         info = await _get_stock_price_safe(ticker)
 
         if not info or info.get("symbol") != ticker:
-            raise HTTPException(status_code=404, detail=f"Ticker {ticker} not found. Enter a ticker symbol, such as AAPL for Apple.")
+            raise HTTPException(status_code=404, detail=f"Ticker {ticker} not found. Enter a ticker symbol rather than a company name.")
 
         info = normalize_market_data_payload(ticker, info, default_source="fh")
         current_price = info["current_price"]
@@ -50,7 +57,7 @@ async def get_stock(ticker: str):
             # outage. Do not turn an unavailable shell into a stock card.
             raise HTTPException(
                 status_code=503,
-                detail=f"No quote is available for {ticker}. Check the ticker symbol (AAPL for Apple), or try again later.",
+                detail=f"No quote is available for {ticker}. Check the ticker symbol, or try again later.",
             )
 
         return StockResponse(

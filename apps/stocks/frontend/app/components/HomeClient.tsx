@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import HomeNews from './HomeNews';
@@ -9,7 +9,7 @@ import ErrorBanner from '@/components/ui/ErrorBanner';
 import SuccessBanner from '@/components/ui/SuccessBanner';
 import { useLivePrices } from '@/hooks/useLivePrices';
 import { useWatchlist } from '@/hooks/useWatchlist';
-import { fetchStock } from '@/lib/api';
+import { fetchStock, fetchStockSearchExample, type StockSearchExample } from '@/lib/api';
 import type { StockData } from '@/types/stock';
 import { getWatchlistChange } from '@/lib/watchlistPresentation';
 import AppIcon from '@/components/ui/AppIcon';
@@ -24,6 +24,22 @@ export default function HomeClient() {
   const [stockData, setStockData] = useState<StockData | null>(null);
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchExample, setSearchExample] = useState<StockSearchExample | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = async () => {
+      try {
+        const example = await fetchStockSearchExample(controller.signal);
+        if (!controller.signal.aborted) setSearchExample(example);
+      } catch {
+        if (!controller.signal.aborted) setSearchExample(null);
+      }
+    };
+    void refresh();
+    const interval = setInterval(() => { void refresh(); }, 15 * 60 * 1000);
+    return () => { controller.abort(); clearInterval(interval); };
+  }, []);
 
   const { livePrices, priceFlash } = useLivePrices();
   const {
@@ -95,7 +111,7 @@ export default function HomeClient() {
           aria-label="Look up a ticker"
           value={ticker}
           onChange={(e) => handleChangeTicker(e.target.value)}
-          placeholder="Ticker symbol, e.g. AAPL"
+          placeholder={searchExample ? `Ticker symbol, e.g. ${searchExample.symbol}` : 'Ticker symbol'}
         />
         </div>
         <button
@@ -105,7 +121,9 @@ export default function HomeClient() {
         >
           {loading ? 'Searching…' : 'Look up'}
         </button>
-        <span className="ticker-search-hint">Use a ticker symbol, such as AAPL for Apple.</span>
+        <span className="ticker-search-hint">{searchExample
+          ? <>Use a ticker symbol, such as {searchExample.symbol} for {searchExample.company_name}. <a href={searchExample.source_url} target="_blank" rel="noopener noreferrer">Largest company by market cap</a>.</>
+          : 'Use a ticker symbol rather than a company name.'}</span>
       </form>
 
       {/* Search error message */}
