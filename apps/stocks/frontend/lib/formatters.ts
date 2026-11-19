@@ -1,5 +1,6 @@
 // Currency formatting
-export const formatCurrency = (val: number) => {
+export const formatCurrency = (val: number | null | undefined) => {
+  if (val == null || !Number.isFinite(val)) return 'N/A';
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(val);
 };
 

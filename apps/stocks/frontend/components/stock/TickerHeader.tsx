@@ -30,8 +30,8 @@ export default function TickerHeader({ ticker }: TickerHeaderProps) {
 
   // Determine which price to display: live WS price or initial fetch
   const displayPrice = liveQuote?.price ?? stockData?.current_price ?? null;
-  const displayChange = liveQuote?.change ?? stockData?.change ?? 0;
-  const displayChangePercent = liveQuote?.change_percent ?? stockData?.change_percent ?? 0;
+  const displayChange = liveQuote?.change ?? stockData?.change ?? null;
+  const displayChangePercent = liveQuote?.change_percent ?? stockData?.change_percent ?? null;
   const company = stockData?.company_name || ticker;
 
   // Flash class based on price direction (use a ref-style state to avoid flickering)
@@ -49,7 +49,7 @@ export default function TickerHeader({ ticker }: TickerHeaderProps) {
   }, [displayPrice]);
 
   const flashClass = flash === 'up' ? 'bg-positive-soft dark:bg-positive-soft/40 animate-pulse' : flash === 'down' ? 'bg-negative-soft dark:bg-negative-soft/40 animate-pulse' : '';
-  const changeColor = displayChange > 0 ? 'text-positive dark:text-positive' : displayChange < 0 ? 'text-negative dark:text-negative' : 'text-muted dark:text-slate-400';
+  const changeColor = displayChange == null ? 'text-muted dark:text-slate-400' : displayChange > 0 ? 'text-positive dark:text-positive' : displayChange < 0 ? 'text-negative dark:text-negative' : 'text-muted dark:text-slate-400';
 
   return (
     <div className="max-w-7xl mx-auto w-full">
@@ -69,7 +69,7 @@ export default function TickerHeader({ ticker }: TickerHeaderProps) {
                   {formatCurrency(displayPrice)}
                 </p>
                 <p className={`text-lg font-medium mt-1 ${changeColor}`}>
-                  {displayChange > 0 ? '+' : ''}{displayChange.toFixed(2)} ({typeof displayChangePercent === 'number' && !isNaN(displayChangePercent) ? displayChangePercent.toFixed(2) : '0.00'}%)
+                  {displayChange == null ? 'N/A' : `${displayChange > 0 ? '+' : ''}${displayChange.toFixed(2)}`} ({displayChangePercent == null ? 'N/A' : `${displayChangePercent.toFixed(2)}%`})
                 </p>
               </>
             ) : (
@@ -88,7 +88,7 @@ export default function TickerHeader({ ticker }: TickerHeaderProps) {
           </div>
           <div className="bg-card dark:bg-slate-800 rounded-xl shadow-sm border border-divider dark:border-slate-600 p-5">
             <p className="text-muted dark:text-slate-400 text-sm">Volume</p>
-            <p className="text-xl font-semibold mt-1 text-primary dark:text-white">{stockData.volume.toLocaleString()}</p>
+            <p className="text-xl font-semibold mt-1 text-primary dark:text-white">{stockData.volume?.toLocaleString() ?? 'N/A'}</p>
           </div>
           <div className="bg-card dark:bg-slate-800 rounded-xl shadow-sm border border-divider dark:border-slate-600 p-5">
             <p className="text-muted dark:text-slate-400 text-sm">Market Cap</p>

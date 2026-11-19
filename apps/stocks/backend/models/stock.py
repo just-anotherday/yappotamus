@@ -7,13 +7,13 @@ class StockResponse(BaseModel):
     symbol: str
     company_name: str
     current_price: float
-    previous_close: float
-    change: float
-    change_percent: float
-    market_cap: float
-    fifty_two_week_high: float
-    fifty_two_week_low: float
-    volume: int
+    previous_close: Optional[float] = None
+    change: Optional[float] = None
+    change_percent: Optional[float] = None
+    market_cap: Optional[float] = None
+    fifty_two_week_high: Optional[float] = None
+    fifty_two_week_low: Optional[float] = None
+    volume: Optional[int] = None
     pe_ratio: Optional[float] = None
     currency: str = "USD"
     data_source: Literal["fh", "yf"] = "fh"

@@ -95,7 +95,7 @@ export default function HomeClient() {
           aria-label="Look up a ticker"
           value={ticker}
           onChange={(e) => handleChangeTicker(e.target.value)}
-          placeholder="Look up a company ticker…"
+          placeholder="Ticker symbol, e.g. AAPL"
         />
         </div>
         <button
@@ -105,7 +105,7 @@ export default function HomeClient() {
         >
           {loading ? 'Searching…' : 'Look up'}
         </button>
-        <span className="ticker-search-hint">A closer look starts with a ticker.</span>
+        <span className="ticker-search-hint">Use a ticker symbol, such as AAPL for Apple.</span>
       </form>
 
       {/* Search error message */}

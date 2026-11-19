@@ -3,11 +3,20 @@ import test from 'node:test';
 
 import {
   easternDayLabel,
+  formatCurrency,
   formatApiTimestamp,
   formatDate,
   parseApiTimestamp,
   timeAgo,
 } from './formatters.ts';
+
+test('missing quote measurements show N/A while zero remains a price', () => {
+  for (const value of [null, undefined, NaN, Infinity]) {
+    assert.equal(formatCurrency(value), 'N/A');
+  }
+  assert.equal(formatCurrency(0), '$0.00');
+  assert.equal(formatCurrency(100), '$100.00');
+});
 
 test('timezone-less API timestamps are treated as UTC instants', () => {
   assert.equal(

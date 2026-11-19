@@ -13,6 +13,7 @@ interface StockCardProps {
 }
 
 export default function StockCard({ data, onAddToWatchlist, isInWatchlist, isWatchlistFull }: StockCardProps) {
+  const changeColor = data.change == null ? 'text-muted' : data.change > 0 ? 'text-positive' : data.change < 0 ? 'text-negative' : 'text-muted';
   return (
     <div className="max-w-7xl mx-auto px-4 w-full mt-8">
        <div className="bg-card dark:bg-slate-800 rounded-xl shadow-sm border border-divider dark:border-slate-700 p-6 mb-4">
@@ -26,9 +27,9 @@ export default function StockCard({ data, onAddToWatchlist, isInWatchlist, isWat
                {formatCurrency(data.current_price)}
              </p>
             <p
-              className={`text-lg font-medium ${data.change > 0 ? 'text-positive' : data.change < 0 ? 'text-negative' : 'text-muted'}`}
+              className={`text-lg font-medium ${changeColor}`}
             >
-              {data.change > 0 ? '+' : ''}{data.change} ({data.change_percent}%)
+              {data.change == null ? 'N/A' : `${data.change > 0 ? '+' : ''}${data.change}`} ({data.change_percent == null ? 'N/A' : `${data.change_percent}%`})
             </p>
             <div className="flex gap-2 justify-end">
               <button
@@ -50,7 +51,7 @@ export default function StockCard({ data, onAddToWatchlist, isInWatchlist, isWat
         </div>
         <div className="bg-card dark:bg-slate-800 rounded-xl shadow-sm border border-divider dark:border-slate-700 p-5">
           <p className="text-muted dark:text-slate-400 text-sm">Volume</p>
-          <p className="text-xl font-semibold mt-1 text-primary dark:text-white">{data.volume.toLocaleString()}</p>
+          <p className="text-xl font-semibold mt-1 text-primary dark:text-white">{data.volume?.toLocaleString() ?? 'N/A'}</p>
         </div>
         <div className="bg-card dark:bg-slate-800 rounded-xl shadow-sm border border-divider dark:border-slate-700 p-5">
           <p className="text-muted dark:text-slate-400 text-sm">Market Cap</p>

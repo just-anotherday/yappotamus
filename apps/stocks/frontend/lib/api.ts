@@ -25,7 +25,11 @@ import type {
 } from '@/types/stock';
 
 export const fetchStock = async (ticker: string): Promise<StockData> => {
-  const res = await apiFetch(`${API_BASE}/api/stock/${ticker.toUpperCase()}`);
+  const symbol = ticker.trim().toUpperCase();
+  if (!/^[A-Z0-9]{1,10}$/.test(symbol)) {
+    throw new Error('Enter a ticker symbol of 1–10 letters or digits, such as AAPL for Apple.');
+  }
+  const res = await apiFetch(`${API_BASE}/api/stock/${encodeURIComponent(symbol)}`);
   await requireOk(res, 'Failed to fetch stock data');
   return res.json();
 };
