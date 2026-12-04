@@ -204,6 +204,35 @@ jobs:
           print_response_body "$response_file"
 
           if [ "$ingestion_curl_exit" -ne 0 ]; then
+            if [ "$ingestion_status" = "424" ]; then
+              python - "$response_file" <<'PYTHON' || true
+          import json
+          from pathlib import Path
+          import sys
+
+          try:
+              payload = json.loads(Path(sys.argv[1]).read_bytes())
+          except (OSError, ValueError):
+              sys.exit(0)
+
+          if not isinstance(payload, dict):
+              sys.exit(0)
+          summary = payload.get("error", payload.get("detail"))
+          if not isinstance(summary, dict) or summary.get("status") != "partial":
+              sys.exit(0)
+          failures = summary.get("provider_failure_details")
+          if not isinstance(failures, dict) or not failures:
+              sys.exit(0)
+
+          failed_tickers = []
+          for ticker, failure in sorted(failures.items()):
+              outcome = failure.get("outcome") if isinstance(failure, dict) else None
+              failed_tickers.append(f"{ticker} ({outcome or 'unknown'})")
+          message = f"Failed to fetch news for {', '.join(failed_tickers)}."
+          escaped_message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=Stocks news ingestion partially failed::{escaped_message}")
+          PYTHON
+            fi
             exit "$ingestion_curl_exit"
           fi
           if [ "$ingestion_status" != "200" ]; then

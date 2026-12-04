@@ -151,12 +151,18 @@ def test_workflow_wakes_then_checks_readiness_before_one_ingestion_post():
 
 @pytest.mark.parametrize("status", [401, 403, 409, 424, 429, 500, 503])
 def test_workflow_preserves_ingestion_http_failure_without_post_replay(status):
+    error = {"status": "partial"}
+    if status == 424:
+        error["provider_failure_details"] = {
+            "SPY": {"outcome": "timeout", "exception_type": "ReadTimeout"},
+            "BRK.B": {"outcome": "rate_limited", "status_code": 429},
+        }
     scenario = _Scenario(
         {
             "/health/live": [(200, {"status": "healthy"})],
             "/health/ready": [(200, {"status": "ready", "database": "reachable"})],
             "/internal/jobs/news-ingest": [
-                (status, {"error": {"status": "partial"}, "status_code": status}),
+                (status, {"error": error, "status_code": status}),
                 (200, {"status": "completed"}),
             ],
         }
@@ -169,6 +175,11 @@ def test_workflow_preserves_ingestion_http_failure_without_post_replay(status):
     assert f"phase=ingestion attempt=1/1 curl_exit=22 http_status={status}" in result.stdout
     assert f'"status_code": {status}' in result.stdout
     assert TEST_TOKEN not in result.stdout + result.stderr
+    annotation = "::error title=Stocks news ingestion partially failed::"
+    if status == 424:
+        assert f"{annotation}Failed to fetch news for BRK.B (rate_limited), SPY (timeout)." in result.stdout
+    else:
+        assert annotation not in result.stdout
 
 
 def test_workflow_bounds_database_readiness_checks_and_never_posts_when_unready():
