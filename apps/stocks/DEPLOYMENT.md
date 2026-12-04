@@ -258,6 +258,15 @@ marking either as success could hide an earlier ambiguous request or an incomple
 provider window. Every phase logs the HTTP status and a bounded response-body
 excerpt without printing the endpoint or bearer token.
 
+For a partial run, open **Annotations** on the **Stocks news ingestion** run
+page. The error lists each ticker the provider failed to fetch and its recorded
+outcome, such as `SPY (timeout)`. Check the `phase=ingestion` response in the job
+log for the successful ticker count and the number of articles inserted. News
+already inserted stays available. The last successful checkpoint stays in place
+so the next eligible run can retry the missed window within the backfill limit.
+Confirm recovery by checking that a later run reports `completed` and advances
+the checkpoint.
+
 The workflow labels baseline versus quarter-hour triggers, and the service
 applies the authoritative runtime schedule guard
 in `America/New_York`: on weekdays from 4:00 AM until 8:00 PM it runs every 15
