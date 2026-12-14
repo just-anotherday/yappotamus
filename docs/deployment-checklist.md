@@ -30,6 +30,16 @@
 | **SPA Routing** | Enable "Redirect all URLs to root" (404 → index.html) |
 | **Environment Variables** | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` |
 
+In **Supabase → Authentication → URL Configuration** for the organizer project:
+
+- [ ] Set **Site URL** to `https://projects.yapvibes.com/` and add the same URL to **Redirect URLs**. Supabase can fall back to Site URL when the requested redirect isn't allowed.
+- [ ] Allow each trusted staging or development origin separately, including its trailing slash. Keep localhost out of the production Site URL.
+- [ ] In Authentication, enable email confirmation and set the minimum password length to eight to match the signup and reset forms. Keep the existing implicit session flow for these links.
+- [ ] In Email Templates, use [confirm.html](../apps/projects/emails/confirm.html) for Confirm signup and [reset.html](../apps/projects/emails/reset.html) for Reset password. Suggested subjects are “Confirm your YapVibes Organizer email” and “Reset your YapVibes Organizer password”. Keep `{{ .ConfirmationURL }}` intact.
+- [ ] Register the organizer hostname in Cloudflare Turnstile. Set the public `VITE_TURNSTILE_SITE_KEY` in the Pages build environment. After deploying the widget, [enable Turnstile in Supabase Auth](https://supabase.com/docs/guides/auth/auth-captcha) with the matching secret. Never put the secret in a Vite variable. Verify other clients sharing this Supabase project support CAPTCHA before enabling enforcement.
+- [ ] If published, supply the HTTPS addresses of the terms and privacy pages as `VITE_TERMS_URL` and `VITE_PRIVACY_URL`. Empty values hide the links.
+- [ ] With a test inbox, check new signup, resend, confirmation, duplicate signup, sign-in, reset, and sign-in with the new password. Verify fresh emails return to the deployed organizer and expired links offer a retry. Confirm requests without a valid CAPTCHA are rejected when enforcement is enabled.
+
 ### Stocks Frontend (`stocks.yapvibes.com`)
 
 | Setting | Value |

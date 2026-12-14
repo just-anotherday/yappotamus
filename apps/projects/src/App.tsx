@@ -54,14 +54,16 @@ function storeWorkspaceState(userId: string, boardType: BoardType, selections: D
 }
 
 export default function App() {
-  const { user, loading: authLoading, signOut } = useAuth()
+  const { user, loading: authLoading, signOut, link, dismissLink } = useAuth()
 
   if (authLoading) return <LoadingScreen label="Opening your personal organizer…" />
 
-  if (!user) {
+  if (!user || link) {
     return (
       <div className="app-shell flex min-h-screen flex-col">
-        <main className="flex flex-1 items-center justify-center p-4 md:p-8"><Login /></main>
+        <main className="flex flex-1 items-center justify-center p-4 md:p-8">
+          <Login link={link} onContinue={dismissLink} />
+        </main>
         <Footer />
       </div>
     )

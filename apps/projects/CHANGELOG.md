@@ -1,0 +1,23 @@
+# YapVibes Organizer changelog
+
+## Unreleased · 2026-12-14
+
+### Account access
+
+- Show duplicate registration errors even when Supabase returns a user with no identities. This reveals account existence to the person submitting the email.
+- Send confirmation, resend and password reset requests with the current organizer origin as the return address.
+- Add confirmation resend, forgotten password, new password and verification screens. Report expired or invalid links and reject callbacks that do not match the active session.
+- Require matching passwords with at least eight characters for signup and reset. Existing passwords still work for sign-in.
+- Add visible labels, password visibility controls, loading and status feedback, and guidance for rate limits and failed security checks.
+- Refresh the login screen with a YapVibes mark, a home link and optional policy links. Keep the theme selector.
+- Support Cloudflare Turnstile and include branded Supabase confirmation and reset email templates.
+
+### Deployment
+
+Follow the [organizer checklist](../../docs/deployment-checklist.md#projects-app-projectsyapvibescom) before release. Hosted settings and email templates require separate configuration. No database migration is needed.
+
+### Verification
+
+- Run `node --test apps/projects/tests/*.test.mjs` with Node 24 and `npm --prefix apps/projects run build` from the repository root.
+- Local Edge checks with mocked Supabase responses covered password mismatch, duplicate signup, fresh signup, resend, recovery, password update, expired links and successful verification. Repeated with a simulated Turnstile widget.
+- Live email delivery, production redirects and server-side CAPTCHA enforcement still need a hosted smoke test.

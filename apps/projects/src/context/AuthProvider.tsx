@@ -7,7 +7,9 @@ import {
   type ReactNode,
 } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
-import { supabase } from '../lib/supabase'
+import { initialLink, supabase } from '../lib/supabase'
+import { safeAuthError, type LinkStatus } from '../lib/account'
+import { signUpWithEmail } from '../lib/signup'
 
 interface AuthActionResult {
   user: User | null
@@ -16,46 +18,22 @@ interface AuthActionResult {
 }
 
 export interface AuthContextValue {
+  link: LinkStatus
+  dismissLink: () => void
   user: User | null
   session: Session | null
   loading: boolean
   error: string | null
   displayName: string | null
   accountLabel: string
-  signIn: (email: string, password: string) => Promise<AuthActionResult>
-  signUp: (email: string, password: string) => Promise<AuthActionResult>
+  signIn: (email: string, password: string, captchaToken?: string) => Promise<AuthActionResult>
+  signUp: (email: string, password: string, captchaToken?: string) => Promise<AuthActionResult>
   signOut: () => Promise<{ error: string | null }>
   refreshUser: () => Promise<User | null>
   updateDisplayName: (displayName: string) => Promise<AuthActionResult>
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)
-
-function safeAuthError(error: unknown): string {
-  const message = error instanceof Error
-    ? error.message.toLowerCase()
-    : String(error).toLowerCase()
-
-  if (message.includes('invalid login credentials')) {
-    return 'The email or password is incorrect.'
-  }
-  if (message.includes('email not confirmed')) {
-    return 'Confirm your email address before signing in.'
-  }
-  if (message.includes('already registered')) {
-    return 'An account already exists for this email address.'
-  }
-  if (message.includes('password')) {
-    return 'The password does not meet the account requirements.'
-  }
-  if (message.includes('email')) {
-    return 'Enter a valid email address.'
-  }
-  if (message.includes('network') || message.includes('fetch')) {
-    return 'Authentication is temporarily unavailable. Check your connection.'
-  }
-  return 'The authentication request could not be completed. Please try again.'
-}
 
 export function readDisplayName(user: User | null): string | null {
   const value = user?.user_metadata?.display_name
@@ -65,6 +43,8 @@ export function readDisplayName(user: User | null): string | null {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const [callback, setCallback] = useState<Awaited<typeof initialLink>>()
+  useEffect(() => { void initialLink.then(setCallback) }, [])
   const [session, setSession] = useState<Session | null>(null)
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
@@ -88,8 +68,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event, nextSession) => {
+      (event, nextSession) => {
         if (!active) return
+        if (event === 'SIGNED_OUT') setCallback(null)
         setSession(nextSession)
         setUser(nextSession?.user ?? null)
         setError(null)
@@ -113,10 +94,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async (
     email: string,
     password: string,
+    captchaToken?: string,
   ): Promise<AuthActionResult> => {
     const { data, error: signInError } = await supabase.auth.signInWithPassword({
       email,
       password,
+      options: { captchaToken },
     })
     if (signInError) {
       const safeError = safeAuthError(signInError)
@@ -132,13 +115,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signUp = useCallback(async (
     email: string,
     password: string,
+    captchaToken?: string,
   ): Promise<AuthActionResult> => {
-    const { data, error: signUpError } = await supabase.auth.signUp({
-      email,
-      password,
-    })
-    if (signUpError) {
-      const safeError = safeAuthError(signUpError)
+    const { data, error: signUpError, duplicate } = await signUpWithEmail(
+      supabase.auth, email, password, window.location.origin, captchaToken,
+    )
+    if (duplicate || signUpError) {
+      const safeError = duplicate
+        ? 'An account already exists for this email address. Please sign in.'
+        : safeAuthError(signUpError)
       setError(safeError)
       return { user: null, session: null, error: safeError }
     }
@@ -205,11 +190,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const displayName = readDisplayName(user)
   const accountLabel = displayName ?? user?.email ?? 'Account'
+  // A different account may have signed in from another tab.
+  const link = callback?.userId && callback.userId !== user?.id ? null : callback?.status
+  const initializing = loading || callback === undefined
 
   const value = useMemo<AuthContextValue>(() => ({
+    link: link ?? null,
+    dismissLink: () => setCallback(null),
     user,
     session,
-    loading,
+    loading: initializing,
     error,
     displayName,
     accountLabel,
@@ -222,7 +212,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     accountLabel,
     displayName,
     error,
-    loading,
+    link,
+    initializing,
     refreshUser,
     session,
     signIn,
