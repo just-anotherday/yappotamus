@@ -36,7 +36,7 @@ YapVibes Monorepo
 | Domain | Application | Type | Hosting Target |
 |--------|-------------|------|----------------|
 | `yapvibes.com` | Website frontend | Static SPA | Cloudflare Pages |
-| `projects.yapvibes.com` | Projects app | Static SPA | Cloudflare Pages |
+| `todo.yapvibes.com` | Projects app | Static SPA | Cloudflare Pages |
 | `stocks.yapvibes.com` | Stocks frontend | Next.js (SSR/SSG hybrid) | Cloudflare Pages or Vercel |
 | `yapvibes-stocks-api.onrender.com` | Stocks FastAPI backend | Python API | Render |
 
@@ -44,7 +44,7 @@ YapVibes Monorepo
 
 ```
 yapvibes.com           → CNAME → Cloudflare Pages (website)
-projects.yapvibes.com  → CNAME → Cloudflare Pages (projects)
+todo.yapvibes.com  → CNAME → Cloudflare Pages (projects)
 stocks.yapvibes.com    → CNAME → Cloudflare Pages/Vercel (stocks frontend)
 yapvibes-stocks-api.onrender.com → Render-hosted stocks backend
 ```
@@ -225,7 +225,7 @@ Root Directory:    apps/{app-name} (relative to repo root)
 ```
 Type     Name                    Value                          TTL
 CNAME    @                       {username}.pages.dev           Auto
-CNAME    projects                {username}-projects.pages.dev  Auto
+CNAME    todo                    {username}-projects.pages.dev  Auto
 CNAME    stocks                  {username}-stocks.pages.dev    Auto
 CNAME    api                     {backend-provider-url}         Auto
 ```
@@ -324,7 +324,7 @@ Add to each app's `package.json`:
 
 ### Post-Deployment Verification
 - [ ] `yapvibes.com` loads website frontend
-- [ ] `projects.yapvibes.com` loads projects app with Supabase auth
+- [ ] `todo.yapvibes.com` loads projects app with Supabase auth
 - [ ] `stocks.yapvibes.com` loads stocks dashboard
 - [ ] `yapvibes-stocks-api.onrender.com` responds to stocks API requests
 - [ ] CORS is configured correctly between all origins

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { signUpWithEmail } from '../src/lib/signup.ts'
 
-const origin = 'https://projects.yapvibes.com'
+const origin = 'https://todo.yapvibes.com'
 
 function signup(data, error = null) {
   const auth = {

@@ -1,6 +1,6 @@
 # YapVibes Organizer changelog
 
-## Unreleased · 2026-12-14
+## 2026-12-14 · [Organizer account update](https://github.com/just-anotherday/yappotamus/commit/bb9e45ea4d95805f6e1572d37c0fe64f3aece853)
 
 ### Account access
 
@@ -14,7 +14,7 @@
 
 ### Deployment
 
-Follow the [organizer checklist](../../docs/deployment-checklist.md#projects-app-projectsyapvibescom) before release. Hosted settings and email templates require separate configuration. No database migration is needed.
+Follow the [organizer checklist](../../docs/deployment-checklist.md#projects-app-todoyapvibescom) before release. Hosted settings and email templates require separate configuration. No database migration is needed.
 
 ### Verification
 

@@ -8,7 +8,7 @@ A personal organizer with a full Todo/task manager plus two other project format
 
 Projects and entries remain attached to the signed-in Supabase user. Existing projects default to the `board` type.
 
-See the [organizer changelog](CHANGELOG.md) and [authentication deployment checklist](../../docs/deployment-checklist.md#projects-app-projectsyapvibescom) for account changes and hosted setup.
+See the [organizer changelog](CHANGELOG.md) and [authentication deployment checklist](../../docs/deployment-checklist.md#projects-app-todoyapvibescom) for account changes and hosted setup.
 
 ## Prerequisites
 

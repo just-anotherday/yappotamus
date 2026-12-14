@@ -18,7 +18,7 @@
 | **SPA Routing** | Enable "Redirect all URLs to root" (404 → index.html) |
 | **Environment Variables** | None required |
 
-### Projects App (`projects.yapvibes.com`)
+### Projects App (`todo.yapvibes.com`)
 
 | Setting | Value |
 |---------|-------|
@@ -32,7 +32,7 @@
 
 In **Supabase → Authentication → URL Configuration** for the organizer project:
 
-- [ ] Set **Site URL** to `https://projects.yapvibes.com/` and add the same URL to **Redirect URLs**. Supabase can fall back to Site URL when the requested redirect isn't allowed.
+- [ ] Set **Site URL** to `https://todo.yapvibes.com/` and add the same URL to **Redirect URLs**. Supabase can fall back to Site URL when the requested redirect isn't allowed.
 - [ ] Allow each trusted staging or development origin separately, including its trailing slash. Keep localhost out of the production Site URL.
 - [ ] In Authentication, enable email confirmation and set the minimum password length to eight to match the signup and reset forms. Keep the existing implicit session flow for these links.
 - [ ] In Email Templates, use [confirm.html](../apps/projects/emails/confirm.html) for Confirm signup and [reset.html](../apps/projects/emails/reset.html) for Reset password. Suggested subjects are “Confirm your YapVibes Organizer email” and “Reset your YapVibes Organizer password”. Keep `{{ .ConfirmationURL }}` intact.
@@ -73,7 +73,7 @@ In **Supabase → Authentication → URL Configuration** for the organizer proje
 | Type | Name | Value | TTL |
 |------|------|-------|-----|
 | CNAME | `@` | `{username}.pages.dev` (website) | Auto |
-| CNAME | `projects` | `{username}-projects.pages.dev` | Auto |
+| CNAME | `todo` | `{username}-projects.pages.dev` | Auto |
 | CNAME | `stocks` | `{username}-stocks.pages.dev` | Auto |
 | CNAME | `api` | `{service-id}.onrender.com` | Auto |
 
@@ -132,7 +132,7 @@ In **Supabase → Authentication → URL Configuration** for the organizer proje
 ## 7. Post-Deployment Testing
 
 - [ ] `https://yapvibes.com` loads website frontend
-- [ ] `https://projects.yapvibes.com` loads projects app + Supabase auth works
+- [ ] `https://todo.yapvibes.com` loads projects app + Supabase auth works
 - [ ] `https://stocks.yapvibes.com` loads stocks dashboard
 - [ ] API calls from stocks frontend reach `yapvibes-stocks-api.onrender.com`
 - [ ] WebSocket connections work for live data
