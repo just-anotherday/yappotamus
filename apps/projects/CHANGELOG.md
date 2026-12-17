@@ -26,4 +26,6 @@ Follow the [organizer checklist](../../docs/deployment-checklist.md#projects-app
 - Set the Supabase Site URL and allowed redirect to `https://todo.yapvibes.com/`. The previous fallback was `http://localhost:3000`.
 - Verified the sending domain in Resend and enabled both branded templates through Supabase SMTP. The sender is `YapVibes Organizer <noreply@auth.yapvibes.com>`.
 - Deployed managed Turnstile on the organizer hostname and enabled verification in Supabase. Live signup and recovery requests succeeded with the widget active. Rejection of invalid challenges was not tested.
-- Received both emails in a disposable inbox. The signup link confirmed the address and opened an empty organizer. The recovery link opened the new-password form on the production domain. The live check stopped before password submission.
+- Received both emails in a disposable inbox. The signup link confirmed the address and opened an empty organizer. The recovery link opened the new-password form on the production domain. After the password change, signing out and signing back in with the new password succeeded.
+- Retried signup with the confirmed address and verified the existing-account error. The test account was signed out afterward.
+- One background tab reported that the security check was unavailable. Both tabs completed Turnstile after a refresh.
