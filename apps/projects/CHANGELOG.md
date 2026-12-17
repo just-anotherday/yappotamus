@@ -20,4 +20,10 @@ Follow the [organizer checklist](../../docs/deployment-checklist.md#projects-app
 
 - Run `node --test apps/projects/tests/*.test.mjs` with Node 24 and `npm --prefix apps/projects run build` from the repository root.
 - Local Edge checks with mocked Supabase responses covered password mismatch, duplicate signup, fresh signup, resend, recovery, password update, expired links and successful verification. Repeated with a simulated Turnstile widget.
-- Live email delivery, production redirects and server-side CAPTCHA enforcement still need a hosted smoke test.
+
+### Production verification · 2026-12-17
+
+- Set the Supabase Site URL and allowed redirect to `https://todo.yapvibes.com/`. The previous fallback was `http://localhost:3000`.
+- Verified the sending domain in Resend and enabled both branded templates through Supabase SMTP. The sender is `YapVibes Organizer <noreply@auth.yapvibes.com>`.
+- Deployed managed Turnstile on the organizer hostname and enabled verification in Supabase. Live signup and recovery requests succeeded with the widget active. Rejection of invalid challenges was not tested.
+- Received both emails in a disposable inbox. The signup link confirmed the address and opened an empty organizer. The recovery link opened the new-password form on the production domain. The live check stopped before password submission.
