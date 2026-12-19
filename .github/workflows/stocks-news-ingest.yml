@@ -73,31 +73,47 @@ jobs:
           esac
 
           wake_url="${STOCKS_API_URL%/}/health/live"
-          wake_deadline=$((SECONDS + 180))
+          wake_started=$SECONDS
+          wake_limit=180
+          rate_delay=30
+          render_wake_error=false
           wake_attempt=1
           while true; do
-            if [ "$SECONDS" -ge "$wake_deadline" ]; then
-              echo "phase=wake outcome=timeout hard_limit_seconds=180"
+            wake_request_timeout=$((wake_started + wake_limit - SECONDS))
+            if [ "$wake_request_timeout" -le 0 ]; then
+              echo "phase=wake outcome=timeout hard_limit_seconds=$wake_limit"
+              if [ "$wake_status" = "429" ]; then
+                echo "::error title=Stocks API rate limited::HTTP 429 persisted during wake. No ingestion POST was sent."
+              elif [ "$render_wake_error" = true ]; then
+                echo "::error title=Stocks API unavailable::Render reported hibernate-wake-error during startup. Check https://status.render.com/ and service events. No ingestion POST was sent."
+              fi
               exit 1
             fi
-            wake_request_timeout=$((wake_deadline - SECONDS))
             if [ "$wake_request_timeout" -gt 15 ]; then
               wake_request_timeout=15
             fi
             : > "$response_file"
-            wake_status="000"
-            if wake_status="$(curl --fail-with-body --show-error --silent \
-              --output "$response_file" --write-out '%{http_code}' \
+            if wake_result="$(curl --fail-with-body --show-error --silent \
+              --output "$response_file" --write-out '%{http_code}:%header{x-render-routing}:%header{retry-after}' \
               --connect-timeout 15 --max-time "$wake_request_timeout" \
               --request GET "$wake_url")"; then
               wake_curl_exit=0
             else
               wake_curl_exit=$?
             fi
+            wake_status="${wake_result%%:*}"
             wake_status="${wake_status:-000}"
+            # Allow one longer wake window while reserving time for readiness and the 780s POST.
+            if [[ "$wake_result" == 503:hibernate-wake-error:* ]]; then
+              render_wake_error=true
+              wake_limit=300
+              echo "phase=wake render_routing=hibernate-wake-error hard_limit_seconds=$wake_limit"
+            fi
             echo "phase=wake attempt=$wake_attempt curl_exit=$wake_curl_exit http_status=$wake_status"
-            echo "phase=wake response_body:"
-            print_response_body "$response_file"
+            if [ "$wake_status" != "429" ]; then
+              echo "phase=wake response_body:"
+              print_response_body "$response_file"
+            fi
 
             if [ "$wake_curl_exit" -eq 0 ] \
               && [ "$wake_status" = "200" ] \
@@ -111,17 +127,29 @@ jobs:
               echo "phase=wake outcome=permanent_http_failure http_status=$wake_status"
               exit 1
             fi
-            if [ "$wake_status" = "200" ]; then
+            wake_sleep="$health_retry_delay_seconds"
+            if [ "$wake_status" = "429" ]; then
+              # Slow down instead of repeatedly requesting a gateway challenge page.
+              wake_limit=300
+              retry_after="${wake_result#*:*:}"
+              if [[ "$retry_after" =~ ^[0-9]{1,9}$ ]]; then
+                if (( 10#$retry_after > rate_delay )); then
+                  rate_delay=$((10#$retry_after))
+                fi
+              elif [ -n "$retry_after" ]; then
+                # A date or unknown delay must not cause an early retry.
+                rate_delay=$wake_limit
+              fi
+              wake_sleep=$rate_delay
+              echo "phase=wake outcome=rate_limited backoff_seconds=$wake_sleep"
+              rate_delay=$((rate_delay * 2))
+              if [ "$rate_delay" -gt 120 ]; then rate_delay=120; fi
+            elif [ "$wake_status" = "200" ]; then
               echo "phase=wake outcome=unexpected_gateway_body"
             else
               echo "phase=wake outcome=render_gateway_or_transport_unavailable"
             fi
-            if [ "$SECONDS" -ge "$wake_deadline" ]; then
-              echo "phase=wake outcome=timeout hard_limit_seconds=180"
-              exit 1
-            fi
-            wake_remaining=$((wake_deadline - SECONDS))
-            wake_sleep="$health_retry_delay_seconds"
+            wake_remaining=$((wake_started + wake_limit - SECONDS))
             if [ "$wake_sleep" -gt "$wake_remaining" ]; then
               wake_sleep="$wake_remaining"
             fi

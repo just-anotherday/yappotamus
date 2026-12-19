@@ -248,7 +248,14 @@ The production collector is a one-shot, authenticated internal operation. GitHub
 Actions supplies an hourly baseline plus weekday quarter-hour triggers spanning
 both EDT and EST, and can be run manually with `workflow_dispatch`; it wakes
 Render if necessary. Each job polls the process-only `GET /health/live` endpoint
-at most once every 10 seconds for up to 180 seconds, then makes at most three
+at most once every 10 seconds for up to 180 seconds. A 503 with Render's
+`x-render-routing: hibernate-wake-error` extends the total wake budget to 300
+seconds. HTTP 429 also allows 300 seconds total, with delays starting at 30
+seconds and doubling up to 120 seconds. Longer numeric `Retry-After` values
+take precedence. If the delay exceeds the budget or is nonnumeric, the job
+stops at the deadline without another probe.
+If wake fails, check [Render status](https://status.render.com/) and
+service events. No ingestion POST was sent. After wake, the job makes at most three
 sequential `GET /health/ready` database checks. It stops probing as soon as
 readiness succeeds and makes exactly one authenticated ingestion POST. The POST
 is deliberately not replayed after a timeout or gateway error because the client

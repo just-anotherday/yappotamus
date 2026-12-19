@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 from threading import Thread
 from urllib.parse import urlsplit
 
@@ -51,6 +52,8 @@ class _Scenario:
         self.responses = {path: list(items) for path, items in responses.items()}
         self.calls: Counter[tuple[str, str]] = Counter()
         self.authorization_headers: list[str | None] = []
+        self.render_routing: str | None = None
+        self.retry_after: str | None = None
 
     def respond(self, method: str, raw_path: str) -> tuple[int, bytes]:
         path = urlsplit(raw_path).path
@@ -74,6 +77,10 @@ def _serve(scenario: _Scenario):
                 scenario.authorization_headers.append(self.headers.get("Authorization"))
             status, body = scenario.respond(method, self.path)
             self.send_response(status)
+            if status == 503 and scenario.render_routing:
+                self.send_header("x-render-routing", scenario.render_routing)
+            if status == 429 and scenario.retry_after:
+                self.send_header("Retry-After", scenario.retry_after)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -96,8 +103,8 @@ def _serve(scenario: _Scenario):
         server.server_close()
 
 
-def _run_workflow(scenario: _Scenario) -> subprocess.CompletedProcess[str]:
-    with _serve(scenario) as api_url:
+def _run_workflow(scenario: _Scenario, *, simulate_time: bool = False) -> subprocess.CompletedProcess[str]:
+    with _serve(scenario) as api_url, TemporaryDirectory() as directory:
         environment = os.environ.copy()
         environment.update(
             {
@@ -110,8 +117,15 @@ def _run_workflow(scenario: _Scenario) -> subprocess.CompletedProcess[str]:
                 "no_proxy": "127.0.0.1,localhost",
             }
         )
+        script = _workflow_script()
+        if simulate_time:
+            environment["NEWS_INGEST_HEALTH_RETRY_DELAY_SECONDS"] = "180"
+            script = 'sleep() { SECONDS=$((SECONDS + $1)); }\n' + script
+        # Run a file like Actions does. Git Bash can truncate long -c arguments.
+        step = Path(directory) / "step.sh"
+        step.write_bytes(script.encode("utf-8"))
         return subprocess.run(
-            [_bash_executable(), "-e", "-o", "pipefail", "-c", _workflow_script()],
+            [_bash_executable(), "-e", "-o", "pipefail", step.as_posix()],
             cwd=REPOSITORY_ROOT,
             env=environment,
             capture_output=True,
@@ -256,10 +270,57 @@ def test_workflow_bounds_large_gateway_response_body():
     assert result.stdout.count("R") < 9_000
 
 
+def test_rate_limited_wake_backs_off_without_logging_challenge():
+    scenario = _Scenario({
+        "/health/live": [(429, "challenge-token")] * 2 + [(200, {"status": "healthy"})],
+        "/health/ready": [(200, {"status": "ready"})],
+        "/internal/jobs/news-ingest": [(200, {"status": "completed"})],
+    })
+    scenario.retry_after = "45"
+    result = _run_workflow(scenario, simulate_time=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "backoff_seconds=45" in result.stdout
+    assert "backoff_seconds=90" in result.stdout
+    assert "challenge-token" not in result.stdout
+    assert scenario.calls[("POST", "/internal/jobs/news-ingest")] == 1
+
+
+@pytest.mark.parametrize("retry_after,attempts", [(None, 4), ("600", 1)])
+def test_persistent_rate_limit_stops_before_post(retry_after, attempts):
+    scenario = _Scenario({"/health/live": [(429, "Too Many Requests")] * 5})
+    scenario.retry_after = retry_after
+    result = _run_workflow(scenario, simulate_time=True)
+    assert result.returncode != 0
+    assert "::error title=Stocks API rate limited" in result.stdout
+    assert scenario.calls == {("GET", "/health/live"): attempts}
+
+
+def test_render_wake_can_recover_after_normal_deadline():
+    scenario = _Scenario({
+        "/health/live": [(503, ""), (200, {"status": "healthy"})],
+        "/health/ready": [(200, {"status": "ready"})],
+        "/internal/jobs/news-ingest": [(200, {"status": "completed"})],
+    })
+    scenario.render_routing = "hibernate-wake-error"
+    result = _run_workflow(scenario, simulate_time=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert scenario.calls[("POST", "/internal/jobs/news-ingest")] == 1
+
+
+@pytest.mark.parametrize("routing,limit,attempts", [(None, 180, 1), ("hibernate-wake-error", 300, 2)])
+def test_wake_outage_stays_bounded_and_never_posts(routing, limit, attempts):
+    scenario = _Scenario({"/health/live": [(503, "")] * 3})
+    scenario.render_routing = routing
+    result = _run_workflow(scenario, simulate_time=True)
+    assert result.returncode != 0
+    assert f"phase=wake outcome=timeout hard_limit_seconds={limit}" in result.stdout
+    assert scenario.calls == {("GET", "/health/live"): attempts}
+    assert ("::error title=Stocks API unavailable" in result.stdout) == bool(routing)
+
+
 def test_workflow_uses_only_get_preflights_and_has_no_post_retry_flags():
     script = _workflow_script()
 
-    assert 'wake_deadline=$((SECONDS + 180))' in script
     assert 'while [ "$readiness_attempt" -le 3 ]' in script
     assert script.count("--request POST") == 1
     assert "--request HEAD" not in script
