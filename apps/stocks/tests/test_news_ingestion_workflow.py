@@ -52,6 +52,7 @@ class _Scenario:
         self.responses = {path: list(items) for path, items in responses.items()}
         self.calls: Counter[tuple[str, str]] = Counter()
         self.authorization_headers: list[str | None] = []
+        self.post_target: str | None = None
         self.render_routing: str | None = None
         self.retry_after: str | None = None
 
@@ -75,6 +76,7 @@ def _serve(scenario: _Scenario):
         def _respond(self, method: str):
             if method == "POST":
                 scenario.authorization_headers.append(self.headers.get("Authorization"))
+                scenario.post_target = self.path
             status, body = scenario.respond(method, self.path)
             self.send_response(status)
             if status == 503 and scenario.render_routing:
@@ -103,7 +105,9 @@ def _serve(scenario: _Scenario):
         server.server_close()
 
 
-def _run_workflow(scenario: _Scenario, *, simulate_time: bool = False) -> subprocess.CompletedProcess[str]:
+def _run_workflow(
+    scenario: _Scenario, *, simulate_time: bool = False, schedule: str = "", health_delay: int = 180
+) -> subprocess.CompletedProcess[str]:
     with _serve(scenario) as api_url, TemporaryDirectory() as directory:
         environment = os.environ.copy()
         environment.update(
@@ -111,7 +115,7 @@ def _run_workflow(scenario: _Scenario, *, simulate_time: bool = False) -> subpro
                 "STOCKS_API_URL": api_url,
                 "STOCKS_INTERNAL_JOB_TOKEN": TEST_TOKEN,
                 "FORCE_NEWS_INGEST": "false",
-                "NEWS_TRIGGER_SCHEDULE": "",
+                "NEWS_TRIGGER_SCHEDULE": schedule,
                 "NEWS_INGEST_HEALTH_RETRY_DELAY_SECONDS": "0",
                 "NO_PROXY": "127.0.0.1,localhost",
                 "no_proxy": "127.0.0.1,localhost",
@@ -119,8 +123,8 @@ def _run_workflow(scenario: _Scenario, *, simulate_time: bool = False) -> subpro
         )
         script = _workflow_script()
         if simulate_time:
-            environment["NEWS_INGEST_HEALTH_RETRY_DELAY_SECONDS"] = "180"
-            script = 'sleep() { SECONDS=$((SECONDS + $1)); }\n' + script
+            environment["NEWS_INGEST_HEALTH_RETRY_DELAY_SECONDS"] = str(health_delay)
+            script = 'unset SECONDS; SECONDS=0\nsleep() { echo "sleep=$1"; SECONDS=$((SECONDS + $1)); }\n' + script
         # Run a file like Actions does. Git Bash can truncate long -c arguments.
         step = Path(directory) / "step.sh"
         step.write_bytes(script.encode("utf-8"))
@@ -159,7 +163,7 @@ def test_workflow_wakes_then_checks_readiness_before_one_ingestion_post():
     assert scenario.authorization_headers == [f"Bearer {TEST_TOKEN}"]
     assert "phase=wake attempt=1" in result.stdout
     assert "phase=readiness outcome=application_database_not_ready" in result.stdout
-    assert "phase=ingestion attempt=1/1 curl_exit=0 http_status=200" in result.stdout
+    assert "phase=ingestion attempt=1/2 curl_exit=0 http_status=200" in result.stdout
     assert TEST_TOKEN not in result.stdout + result.stderr
 
 
@@ -186,7 +190,7 @@ def test_workflow_preserves_ingestion_http_failure_without_post_replay(status):
 
     assert result.returncode == 22, result.stdout + result.stderr
     assert scenario.calls[("POST", "/internal/jobs/news-ingest")] == 1
-    assert f"phase=ingestion attempt=1/1 curl_exit=22 http_status={status}" in result.stdout
+    assert f"phase=ingestion attempt=1/2 curl_exit=22 http_status={status}" in result.stdout
     assert f'"status_code": {status}' in result.stdout
     assert TEST_TOKEN not in result.stdout + result.stderr
     annotation = "::error title=Stocks news ingestion partially failed::"
@@ -307,7 +311,7 @@ def test_render_wake_can_recover_after_normal_deadline():
     assert scenario.calls[("POST", "/internal/jobs/news-ingest")] == 1
 
 
-@pytest.mark.parametrize("routing,limit,attempts", [(None, 180, 1), ("hibernate-wake-error", 300, 2)])
+@pytest.mark.parametrize("routing,limit,attempts", [(None, 300, 2), ("hibernate-wake-error", 300, 2)])
 def test_wake_outage_stays_bounded_and_never_posts(routing, limit, attempts):
     scenario = _Scenario({"/health/live": [(503, "")] * 3})
     scenario.render_routing = routing
@@ -315,7 +319,17 @@ def test_wake_outage_stays_bounded_and_never_posts(routing, limit, attempts):
     assert result.returncode != 0
     assert f"phase=wake outcome=timeout hard_limit_seconds={limit}" in result.stdout
     assert scenario.calls == {("GET", "/health/live"): attempts}
-    assert ("::error title=Stocks API unavailable" in result.stdout) == bool(routing)
+    assert "::error title=Stocks API unavailable" in result.stdout
+
+
+def test_empty_503_slows_probes_even_without_render_header():
+    scenario = _Scenario({
+        "/health/live": [(503, "")] * 10,
+    })
+    result = _run_workflow(scenario, simulate_time=True, health_delay=10)
+    assert result.returncode != 0
+    assert result.stdout.count("sleep=30") == 10
+    assert scenario.calls == {("GET", "/health/live"): 10}
 
 
 def test_workflow_uses_only_get_preflights_and_has_no_post_retry_flags():
@@ -326,3 +340,64 @@ def test_workflow_uses_only_get_preflights_and_has_no_post_retry_flags():
     assert "--request HEAD" not in script
     assert "--retry " not in script
     assert "--retry-all-errors" not in script
+
+
+def _timeout_summary():
+    return {
+        "status": "partial", "error_code": "provider_timeout",
+        "symbols_attempted": 3, "symbols_successful": 0,
+        "provider_requests": 9, "provider_timeouts": 9, "provider_successes": 0,
+        "provider_failures": 0, "provider_rate_limits": 0,
+        "articles_inserted": 0, "articles_returned": 0,
+        "provider_failure_details": {
+            ticker: {"outcome": "timeout"} for ticker in ("SPY", "QQQ", "IWM")
+        },
+    }
+
+
+def _ingestion_scenario(*responses):
+    return _Scenario({
+        "/health/live": [(200, {"status": "healthy"})],
+        "/health/ready": [(200, {"status": "ready"})],
+        "/internal/jobs/news-ingest": list(responses),
+    })
+
+
+@pytest.mark.parametrize("status", ["completed", "skipped_cadence", "partial"])
+def test_timeout_recovery_requires_completed_second_attempt(status):
+    failure = (424, {"error": _timeout_summary()})
+    scenario = _ingestion_scenario(
+        failure, failure if status == "partial" else (200, {"status": status})
+    )
+    result = _run_workflow(scenario, simulate_time=True)
+    assert (result.returncode == 0) == (status == "completed"), result.stdout + result.stderr
+    assert result.stdout.count("sleep=120") == 1
+    assert result.stdout.count("::warning title=Finnhub timeout") == 1
+    assert ("::notice title=Finnhub recovered" in result.stdout) == (status == "completed")
+    assert ("::error title=Stocks news ingestion partially failed" in result.stdout) == (status == "partial")
+    assert scenario.authorization_headers == [f"Bearer {TEST_TOKEN}"] * 2
+    assert TEST_TOKEN not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("change", [
+    {"articles_inserted": 1}, {"symbols_successful": 1}, {"provider_rate_limits": 1},
+    {"provider_timeouts": 8}, {"symbols_attempted": 4}, {"provider_failure_details": {}},
+])
+def test_never_replay_incomplete_or_mixed_timeout_summary(change):
+    scenario = _ingestion_scenario((424, {"error": {**_timeout_summary(), **change}}))
+    result = _run_workflow(scenario, simulate_time=True)
+    assert result.returncode == 22
+    assert len(scenario.authorization_headers) == 1
+
+
+@pytest.mark.parametrize("index,kind", [(0, "hourly"), (1, "quarter_hour"), (2, "quarter_hour")])
+def test_offset_schedule_preserves_trigger_kind_and_reports_gap(index, kind):
+    schedules = [line.split('"')[1] for line in WORKFLOW_PATH.read_text().splitlines() if "- cron:" in line]
+    assert schedules == ["7 * * * *", "22,37,52 8-23 * * 1-5", "22,37,52 0 * * 2-6"]
+    scenario = _ingestion_scenario((200, {
+        "status": "completed", "lookback_minutes": 247, "recovery_mode": "recovery",
+    }))
+    result = _run_workflow(scenario, schedule=schedules[index])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert scenario.post_target == f"/internal/jobs/news-ingest?trigger_kind={kind}"
+    assert "::warning title=News ingestion gap" in result.stdout

@@ -245,24 +245,39 @@ applies to manual report requests; automated reports continue to default to v2.0
 ### Scheduled Article Collection
 
 The production collector is a one-shot, authenticated internal operation. GitHub
-Actions supplies an hourly baseline plus weekday quarter-hour triggers spanning
-both EDT and EST, and can be run manually with `workflow_dispatch`; it wakes
+Actions requests a run at minute 07 of every hour and adds weekday runs at
+minutes 22, 37 and 52 across both EDT and EST. These offsets avoid the
+[busy start of the hour](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+GitHub can delay or drop scheduled events. A completed recovery with a lookback
+over 120 minutes emits a warning. The lookback includes overlap. Check run
+creation times and the last completed checkpoint when investigating gaps.
+A missed trigger cannot report its own absence. For a strict hourly requirement,
+use an independent scheduler with a freshness alert.
+
+The workflow also supports manual `workflow_dispatch` runs. It wakes
 Render if necessary. Each job polls the process-only `GET /health/live` endpoint
-at most once every 10 seconds for up to 180 seconds. A 503 with Render's
-`x-render-routing: hibernate-wake-error` extends the total wake budget to 300
-seconds. HTTP 429 also allows 300 seconds total, with delays starting at 30
+at most once every 10 seconds for up to 180 seconds. An empty 503 or a 503 with
+`x-render-routing: hibernate-wake-error` extends the wake budget to 300 seconds.
+After an empty 503, probes wait at least 30 seconds before trying again. HTTP 429 also allows 300 seconds total, with delays starting at 30
 seconds and doubling up to 120 seconds. Longer numeric `Retry-After` values
 take precedence. If the delay exceeds the budget or is nonnumeric, the job
 stops at the deadline without another probe.
 If wake fails, check [Render status](https://status.render.com/) and
 service events. No ingestion POST was sent. After wake, the job makes at most three
 sequential `GET /health/ready` database checks. It stops probing as soon as
-readiness succeeds and makes exactly one authenticated ingestion POST. The POST
-is deliberately not replayed after a timeout or gateway error because the client
-cannot prove that the server did not already acquire the ingestion lease. HTTP
-409 (`skipped_overlap`) and HTTP 424 (`partial`) remain visible workflow failures:
-marking either as success could hide an earlier ambiguous request or an incomplete
-provider window. Every phase logs the HTTP status and a bounded response-body
+readiness succeeds and sends the authenticated ingestion POST. A transport
+timeout, gateway error or HTTP 409 never triggers a replay. The server may
+already hold the ingestion lease.
+
+Only an HTTP 424 partial response confirming that every attempted ticker and
+every provider request timed out, with zero successful fetches, other failures,
+rate limits or articles, allows one more POST after 120 seconds. The same
+trigger parameters apply. The first failure produces a warning. Recovery
+requires HTTP 200 with a completed result. A skipped retry, mixed failure or
+second timeout fails the job. The 35-minute limit covers startup, readiness,
+the delay and two 780-second request budgets.
+
+Every phase logs the HTTP status and a bounded response-body
 excerpt without printing the endpoint or bearer token.
 
 For a partial run, open **Annotations** on the **Stocks news ingestion** run

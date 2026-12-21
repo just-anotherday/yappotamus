@@ -3,13 +3,13 @@ name: Stocks news ingestion
 on:
   schedule:
     # Hourly baseline preserves overnight and weekend coverage.
-    - cron: "0 * * * *"
+    - cron: "7 * * * *"
     # Extra weekday quarter-hours span both EDT and EST active windows.
     # Midnight UTC belongs to the following UTC day during EST, so it uses
     # Tuesday-Saturday while the remaining hours use Monday-Friday.
     # The application applies the authoritative America/New_York guard.
-    - cron: "15,30,45 8-23 * * 1-5"
-    - cron: "15,30,45 0 * * 2-6"
+    - cron: "22,37,52 8-23 * * 1-5"
+    - cron: "22,37,52 0 * * 2-6"
   workflow_dispatch:
 
 concurrency:
@@ -19,7 +19,7 @@ concurrency:
 jobs:
   ingest:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - name: Trigger one-shot ingestion
         env:
@@ -86,6 +86,8 @@ jobs:
                 echo "::error title=Stocks API rate limited::HTTP 429 persisted during wake. No ingestion POST was sent."
               elif [ "$render_wake_error" = true ]; then
                 echo "::error title=Stocks API unavailable::Render reported hibernate-wake-error during startup. Check https://status.render.com/ and service events. No ingestion POST was sent."
+              else
+                echo "::error title=Stocks API unavailable::Wake deadline reached. Last HTTP status $wake_status. No ingestion POST was sent."
               fi
               exit 1
             fi
@@ -103,11 +105,14 @@ jobs:
             fi
             wake_status="${wake_result%%:*}"
             wake_status="${wake_status:-000}"
-            # Allow one longer wake window while reserving time for readiness and the 780s POST.
+            # Allow one longer wake window while reserving time for readiness and both bounded POST attempts.
             if [[ "$wake_result" == 503:hibernate-wake-error:* ]]; then
               render_wake_error=true
               wake_limit=300
               echo "phase=wake render_routing=hibernate-wake-error hard_limit_seconds=$wake_limit"
+            elif [ "$wake_status" = "503" ] && [ ! -s "$response_file" ]; then
+              wake_limit=300
+              echo "phase=wake outcome=empty_503 hard_limit_seconds=$wake_limit"
             fi
             echo "phase=wake attempt=$wake_attempt curl_exit=$wake_curl_exit http_status=$wake_status"
             if [ "$wake_status" != "429" ]; then
@@ -144,6 +149,8 @@ jobs:
               echo "phase=wake outcome=rate_limited backoff_seconds=$wake_sleep"
               rate_delay=$((rate_delay * 2))
               if [ "$rate_delay" -gt 120 ]; then rate_delay=120; fi
+            elif [ "$wake_status" = "503" ] && [ ! -s "$response_file" ] && [ "$wake_sleep" -lt 30 ]; then
+              wake_sleep=30
             elif [ "$wake_status" = "200" ]; then
               echo "phase=wake outcome=unexpected_gateway_body"
             else
@@ -208,32 +215,40 @@ jobs:
           endpoint="${STOCKS_API_URL%/}/internal/jobs/news-ingest"
           if [ "$FORCE_NEWS_INGEST" = "true" ]; then
             endpoint="${endpoint}?force=true"
-          elif [ "$NEWS_TRIGGER_SCHEDULE" = "0 * * * *" ]; then
+          elif [ "$NEWS_TRIGGER_SCHEDULE" = "7 * * * *" ]; then
             endpoint="${endpoint}?trigger_kind=hourly"
           else
             endpoint="${endpoint}?trigger_kind=quarter_hour"
           fi
 
-          : > "$response_file"
-          ingestion_status="000"
-          if ingestion_status="$(curl --fail-with-body --show-error --silent \
-            --output "$response_file" --write-out '%{http_code}' \
-            --connect-timeout 15 --max-time 780 \
-            --request POST \
-            --header "Authorization: Bearer $STOCKS_INTERNAL_JOB_TOKEN" \
-            "$endpoint")"; then
-            ingestion_curl_exit=0
-          else
-            ingestion_curl_exit=$?
-          fi
-          ingestion_status="${ingestion_status:-000}"
-          echo "phase=ingestion attempt=1/1 curl_exit=$ingestion_curl_exit http_status=$ingestion_status"
-          echo "phase=ingestion response_body:"
-          print_response_body "$response_file"
+          # Reserve 300s for wake, 35s for readiness, 2x780s for POSTs and 120s for recovery.
+          attempt=1
+          while true; do
+            : > "$response_file"
+            ingestion_status="000"
+            if ingestion_status="$(curl --fail-with-body --show-error --silent \
+              --output "$response_file" --write-out '%{http_code}' \
+              --connect-timeout 15 --max-time 780 \
+              --request POST \
+              --header "Authorization: Bearer $STOCKS_INTERNAL_JOB_TOKEN" \
+              "$endpoint")"; then
+              ingestion_curl_exit=0
+            else
+              ingestion_curl_exit=$?
+            fi
+            ingestion_status="${ingestion_status:-000}"
+            echo "phase=ingestion attempt=$attempt/2 curl_exit=$ingestion_curl_exit http_status=$ingestion_status"
+            echo "phase=ingestion response_body:"
+            print_response_body "$response_file"
 
-          if [ "$ingestion_curl_exit" -ne 0 ]; then
-            if [ "$ingestion_status" = "424" ]; then
-              python - "$response_file" <<'PYTHON' || true
+            if [ "$ingestion_curl_exit" -eq 0 ]; then
+              break
+            fi
+            # Never replay ambiguous transport failures, including truncated 424 responses.
+            if [ "$ingestion_curl_exit" -ne 22 ] || [ "$ingestion_status" != "424" ]; then
+              exit "$ingestion_curl_exit"
+            fi
+            if python - "$response_file" "$attempt" <<'PYTHON'
           import json
           from pathlib import Path
           import sys
@@ -241,37 +256,68 @@ jobs:
           try:
               payload = json.loads(Path(sys.argv[1]).read_bytes())
           except (OSError, ValueError):
-              sys.exit(0)
+              sys.exit(1)
 
-          if not isinstance(payload, dict):
-              sys.exit(0)
-          summary = payload.get("error", payload.get("detail"))
+          summary = payload.get("error", payload.get("detail")) if isinstance(payload, dict) else None
           if not isinstance(summary, dict) or summary.get("status") != "partial":
-              sys.exit(0)
+              sys.exit(1)
           failures = summary.get("provider_failure_details")
           if not isinstance(failures, dict) or not failures:
+              sys.exit(1)
+
+          outcomes = {
+              ticker: failure.get("outcome") if isinstance(failure, dict) else None
+              for ticker, failure in sorted(failures.items())
+          }
+          if (
+              sys.argv[2] == "1"
+              and summary.get("error_code") == "provider_timeout"
+              and summary.get("symbols_attempted") == len(outcomes)
+              and all(outcome == "timeout" for outcome in outcomes.values())
+              and summary.get("provider_requests", 0) > 0
+              and summary.get("provider_timeouts") == summary["provider_requests"]
+              and all(summary.get(key) == 0 for key in (
+                  "symbols_successful", "provider_successes", "provider_rate_limits",
+                  "provider_failures", "articles_inserted", "articles_returned",
+              ))
+          ):
               sys.exit(0)
 
-          failed_tickers = []
-          for ticker, failure in sorted(failures.items()):
-              outcome = failure.get("outcome") if isinstance(failure, dict) else None
-              failed_tickers.append(f"{ticker} ({outcome or 'unknown'})")
+          failed_tickers = [f"{ticker} ({outcome or 'unknown'})" for ticker, outcome in outcomes.items()]
           message = f"Failed to fetch news for {', '.join(failed_tickers)}."
           escaped_message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
           print(f"::error title=Stocks news ingestion partially failed::{escaped_message}")
+          sys.exit(1)
           PYTHON
+            then
+              echo "::warning title=Finnhub timeout::All attempted tickers timed out. Retrying once in 120 seconds."
+              sleep 120
+              attempt=2
+            else
+              exit "$ingestion_curl_exit"
             fi
-            exit "$ingestion_curl_exit"
-          fi
+          done
           if [ "$ingestion_status" != "200" ]; then
             echo "phase=ingestion outcome=unexpected_http_status http_status=$ingestion_status"
             exit 1
           fi
-          if grep -Eq '"status"[[:space:]]*:[[:space:]]*"completed"' "$response_file"; then
-            echo "phase=ingestion outcome=completed"
-          elif grep -Eq '"status"[[:space:]]*:[[:space:]]*"skipped_cadence"' "$response_file"; then
-            echo "phase=ingestion outcome=skipped_cadence"
-          else
-            echo "phase=ingestion outcome=unexpected_response_body http_status=200"
-            exit 1
-          fi
+          python - "$response_file" "$attempt" <<'PYTHON'
+          import json
+          from pathlib import Path
+          import sys
+
+          payload = json.loads(Path(sys.argv[1]).read_bytes())
+          status = payload.get("status") if isinstance(payload, dict) else None
+          if status == "completed":
+              print("phase=ingestion outcome=completed")
+              if sys.argv[2] == "2":
+                  print("::notice title=Finnhub recovered::Delayed ingestion completed.")
+              minutes = payload.get("lookback_minutes")
+              if isinstance(minutes, int) and minutes > 120 and payload.get("recovery_mode") in ("recovery", "bounded_backfill"):
+                  print(f"::warning title=News ingestion gap::Recovery covered a {minutes}-minute lookback. Check scheduled run history.")
+          elif status == "skipped_cadence" and sys.argv[2] == "1":
+              print("phase=ingestion outcome=skipped_cadence")
+          else:
+              print("phase=ingestion outcome=unexpected_response_body http_status=200")
+              sys.exit(1)
+          PYTHON
