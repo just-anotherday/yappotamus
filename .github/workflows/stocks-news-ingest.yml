@@ -11,28 +11,61 @@ on:
     - cron: "22,37,52 8-23 * * 1-5"
     - cron: "22,37,52 0 * * 2-6"
   workflow_dispatch:
+    inputs:
+      trigger:
+        description: Ingestion cadence (manual forces immediate collection)
+        type: choice
+        default: manual
+        options: [manual, hourly, quarter_hour]
 
-concurrency:
-  group: production-news-ingestion
-  cancel-in-progress: false
+permissions:
+  actions: read
+  contents: read
 
 jobs:
   ingest:
+    concurrency:
+      group: production-news-ingestion
+      cancel-in-progress: false
+    # Exactly one scheduler owns production. Manual runs remain available.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'schedule' && vars.NEWS_SCHEDULER != 'cloudflare') ||
+       (github.event_name == 'workflow_dispatch' && (inputs.trigger == 'manual' || vars.NEWS_SCHEDULER == 'cloudflare')))
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - name: Trigger one-shot ingestion
+        id: collect
         env:
           STOCKS_API_URL: ${{ secrets.STOCKS_API_URL }}
           STOCKS_INTERNAL_JOB_TOKEN: ${{ secrets.STOCKS_INTERNAL_JOB_TOKEN }}
-          FORCE_NEWS_INGEST: ${{ github.event_name == 'workflow_dispatch' }}
+          FORCE_NEWS_INGEST: ${{ inputs.trigger == 'manual' }}
+          NEWS_TRIGGER_KIND: ${{ inputs.trigger }}
           NEWS_TRIGGER_SCHEDULE: ${{ github.event.schedule }}
         run: |
+          response_file="$(mktemp)"
+          phase=configuration
+          finish() {
+            local code=$?
+            trap - EXIT
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              python .github/scripts/news_report.py record "$phase" \
+                "${ingestion_status:-${readiness_status:-${wake_status:-000}}}" \
+                "${attempt:-${readiness_attempt:-${wake_attempt:-0}}}" "$code" "$response_file" || code=1
+            fi
+            rm -f "$response_file"
+            exit "$code"
+          }
+          trap finish EXIT
           test -n "$STOCKS_API_URL"
           test -n "$STOCKS_INTERNAL_JOB_TOKEN"
 
-          response_file="$(mktemp)"
-          trap 'rm -f "$response_file"' EXIT
+          phase=wake
 
           print_response_body() {
             local body_file="$1"
@@ -82,6 +115,7 @@ jobs:
             wake_request_timeout=$((wake_started + wake_limit - SECONDS))
             if [ "$wake_request_timeout" -le 0 ]; then
               echo "phase=wake outcome=timeout hard_limit_seconds=$wake_limit"
+              wake_attempt=$((wake_attempt - 1))
               if [ "$wake_status" = "429" ]; then
                 echo "::error title=Stocks API rate limited::HTTP 429 persisted during wake. No ingestion POST was sent."
               elif [ "$render_wake_error" = true ]; then
@@ -166,6 +200,7 @@ jobs:
             wake_attempt=$((wake_attempt + 1))
           done
 
+          phase=readiness
           readiness_url="${STOCKS_API_URL%/}/health/ready"
           readiness_attempt=1
           while [ "$readiness_attempt" -le 3 ]; do
@@ -212,10 +247,11 @@ jobs:
             readiness_attempt=$((readiness_attempt + 1))
           done
 
+          phase=ingestion
           endpoint="${STOCKS_API_URL%/}/internal/jobs/news-ingest"
           if [ "$FORCE_NEWS_INGEST" = "true" ]; then
             endpoint="${endpoint}?force=true"
-          elif [ "$NEWS_TRIGGER_SCHEDULE" = "7 * * * *" ]; then
+          elif [ "${NEWS_TRIGGER_KIND:-}" = "hourly" ] || [ "$NEWS_TRIGGER_SCHEDULE" = "7 * * * *" ]; then
             endpoint="${endpoint}?trigger_kind=hourly"
           else
             endpoint="${endpoint}?trigger_kind=quarter_hour"
@@ -321,3 +357,15 @@ jobs:
               print("phase=ingestion outcome=unexpected_response_body http_status=200")
               sys.exit(1)
           PYTHON
+
+      - name: Checkpoint advanced
+        if: steps.collect.outputs.completed == 'true'
+        run: echo "All tickers completed."
+      - name: Send failure or recovery email
+        if: always() && !cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          NEWS_ALERT_TO: ${{ secrets.NEWS_ALERT_TO }}
+          NEWS_ALERT_FROM: ${{ secrets.NEWS_ALERT_FROM }}
+        run: python .github/scripts/news_report.py notify

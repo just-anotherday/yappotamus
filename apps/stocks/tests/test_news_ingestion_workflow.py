@@ -106,7 +106,8 @@ def _serve(scenario: _Scenario):
 
 
 def _run_workflow(
-    scenario: _Scenario, *, simulate_time: bool = False, schedule: str = "", health_delay: int = 180
+    scenario: _Scenario, *, simulate_time: bool = False, schedule: str = "", health_delay: int = 180,
+    kind: str = ""
 ) -> subprocess.CompletedProcess[str]:
     with _serve(scenario) as api_url, TemporaryDirectory() as directory:
         environment = os.environ.copy()
@@ -114,7 +115,11 @@ def _run_workflow(
             {
                 "STOCKS_API_URL": api_url,
                 "STOCKS_INTERNAL_JOB_TOKEN": TEST_TOKEN,
-                "FORCE_NEWS_INGEST": "false",
+                "FORCE_NEWS_INGEST": "true" if kind == "manual" else "false",
+                "NEWS_TRIGGER_KIND": kind,
+                "RUNNER_TEMP": directory,
+                "GITHUB_STEP_SUMMARY": str(Path(directory) / "summary"),
+                "GITHUB_OUTPUT": str(Path(directory) / "outputs"),
                 "NEWS_TRIGGER_SCHEDULE": schedule,
                 "NEWS_INGEST_HEALTH_RETRY_DELAY_SECONDS": "0",
                 "NO_PROXY": "127.0.0.1,localhost",
@@ -128,7 +133,7 @@ def _run_workflow(
         # Run a file like Actions does. Git Bash can truncate long -c arguments.
         step = Path(directory) / "step.sh"
         step.write_bytes(script.encode("utf-8"))
-        return subprocess.run(
+        result = subprocess.run(
             [_bash_executable(), "-e", "-o", "pipefail", step.as_posix()],
             cwd=REPOSITORY_ROOT,
             env=environment,
@@ -137,6 +142,10 @@ def _run_workflow(
             timeout=30,
             check=False,
         )
+        summary = Path(directory) / "summary"
+        assert summary.exists(), result.stderr
+        scenario.summary = summary.read_text(encoding="utf-8")
+        return result
 
 
 def test_workflow_wakes_then_checks_readiness_before_one_ingestion_post():
@@ -371,6 +380,11 @@ def test_timeout_recovery_requires_completed_second_attempt(status):
     )
     result = _run_workflow(scenario, simulate_time=True)
     assert (result.returncode == 0) == (status == "completed"), result.stdout + result.stderr
+    assert "Retried after 120 seconds" in scenario.summary
+    if status == "partial":
+        assert "Finnhub timed out" in scenario.summary
+        assert "Articles saved: 0" in scenario.summary
+        assert "SPY: timeout" in scenario.summary
     assert result.stdout.count("sleep=120") == 1
     assert result.stdout.count("::warning title=Finnhub timeout") == 1
     assert ("::notice title=Finnhub recovered" in result.stdout) == (status == "completed")
@@ -401,3 +415,13 @@ def test_offset_schedule_preserves_trigger_kind_and_reports_gap(index, kind):
     assert result.returncode == 0, result.stdout + result.stderr
     assert scenario.post_target == f"/internal/jobs/news-ingest?trigger_kind={kind}"
     assert "::warning title=News ingestion gap" in result.stdout
+
+@pytest.mark.parametrize("kind,query", [
+    ("manual", "force=true"), ("hourly", "trigger_kind=hourly"), ("quarter_hour", "trigger_kind=quarter_hour"),
+])
+def test_dispatch_respects_cadence(kind, query):
+    scenario = _ingestion_scenario((200, {"status": "completed", "articles_inserted": 12}))
+    result = _run_workflow(scenario, kind=kind)
+    assert result.returncode == 0, result.stderr
+    assert scenario.post_target == "/internal/jobs/news-ingest?" + query
+    assert "Articles saved: 12" in scenario.summary

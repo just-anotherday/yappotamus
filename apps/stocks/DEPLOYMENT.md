@@ -244,15 +244,17 @@ applies to manual report requests; automated reports continue to default to v2.0
 
 ### Scheduled Article Collection
 
-The production collector is a one-shot, authenticated internal operation. GitHub
-Actions requests a run at minute 07 of every hour and adds weekday runs at
+The production collector is a one-shot, authenticated internal operation.
+[Cloudflare setup, alerts and rollback](news-scheduler/README.md) describes the
+handoff. The repository variable `NEWS_SCHEDULER=cloudflare` enables Worker
+dispatches and skips native scheduled jobs. With the variable unset, GitHub
+Actions owns scheduling. Both modes request a run at minute 07 of every hour and adds weekday runs at
 minutes 22, 37 and 52 across both EDT and EST. These offsets avoid the
 [busy start of the hour](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
 GitHub can delay or drop scheduled events. A completed recovery with a lookback
 over 120 minutes emits a warning. The lookback includes overlap. Check run
 creation times and the last completed checkpoint when investigating gaps.
-A missed trigger cannot report its own absence. For a strict hourly requirement,
-use an independent scheduler with a freshness alert.
+A missed trigger cannot report its own absence. Monitor Worker errors separately.
 
 The workflow also supports manual `workflow_dispatch` runs. It wakes
 Render if necessary. Each job polls the process-only `GET /health/live` endpoint
@@ -293,7 +295,7 @@ The workflow labels baseline versus quarter-hour triggers, and the service
 applies the authoritative runtime schedule guard
 in `America/New_York`: on weekdays from 4:00 AM until 8:00 PM it runs every 15
 minutes, while overnight and on weekends it runs only once per hour.
-Manual `workflow_dispatch` runs append `force=true` to bypass that cadence guard
+Only dispatches with the default `manual` input append `force=true` to bypass that cadence guard
 and collect immediately.
 Keep the production in-process scheduler disabled with
 `NEWS_SCHEDULER_ENABLED=false`. Configure these repository secrets (names only):

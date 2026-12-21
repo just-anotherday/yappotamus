@@ -1,0 +1,11 @@
+name = "yapvibes-news-scheduler"
+main = "worker.mjs"
+compatibility_date = "2026-07-21"
+workers_dev = false
+preview_urls = false
+
+[triggers]
+crons = ["7,22,37,52 * * * *"]
+
+[observability]
+enabled = true
