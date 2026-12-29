@@ -1,0 +1,63 @@
+# Dependencies
+node_modules/
+.pip-cache/
+
+# Build outputs
+dist/
+.next/
+.open-next/
+.wrangler/
+build/
+out/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyc
+.venv/
+venv/
+env/
+*.egg-info/
+
+# Environment files (all secrets / local config)
+.env
+.env.local
+.env.*
+!.env.example
+
+# IDE / Editor
+.vs/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+npm-debug.log*
+
+# TypeScript
+*.tsbuildinfo
+
+# Turbo/Turbopack cache
+.turbo/
+
+# Workspace subdirectory lockfiles (monorepo uses the root package-lock.json)
+apps/**/package-lock.json
+!apps/website/backend/ai-generator-backend/package-lock.json
+packages/**/package-lock.json
+
+# Local generated test and acceptance output
+/.pytest_cache/
+/.pytest_tmp_stocks/
+/artifacts/
+
+# Local Codex worktree checkouts
+/.codex/repair-worktrees/
+/.worktrees/

@@ -1,0 +1,38 @@
+.desk { color: var(--text-primary); font-size: 14px; line-height: 1.7; }
+.desk h2 { font-size: 21px; font-weight: 600; letter-spacing: -.035em; }
+.desk h3 { margin: 19px 0 6px; font-size: 15px; font-weight: 600; }
+.desk label { font-size: 12px; color: var(--text-secondary); }
+.desk input, .desk select { padding: 9px 12px; background: var(--card-bg); border: 1px solid var(--control-border); border-radius: 9px; font-size: 14px; display: block; width: 100%; }
+.desk select { min-width: 156px; margin-top: 5px; }
+.desk-grid, .desk-news, .desk-cases { display: grid; gap: 22px; grid-template-columns: minmax(270px,1fr) 2.2fr; align-items: start; }
+.desk-news, .desk-cases { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.desk-list, .desk-report { padding: 24px; min-width: 0; overflow-wrap: anywhere; }
+.desk-list input { margin: 14px 0; }
+.desk-line { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.desk-scroll { max-height: 440px; overflow-y: auto; }
+.desk-scroll button { width: 100%; padding: 12px; border-bottom: 1px solid var(--card-border); }
+.desk-scroll button span { margin-left: auto; font-size: 12px; }
+.desk-scroll button:hover, .desk-scroll [aria-pressed=true] { background: var(--accent-soft); color: var(--accent); border-radius: 8px; }
+.desk-meta, .desk-prompt p, .desk-sources p { margin: 10px 0; color: var(--text-muted); font-size: 12px; }
+.desk > .desk-meta { margin-top: 24px; }
+.desk-report > p:not(.desk-meta), .desk-findings { color: var(--text-secondary); }
+.desk-findings h3 { color: var(--text-primary); }
+.desk-findings ul { list-style: disc; padding-left: 18px; }
+.desk-findings li { margin-bottom: 10px; }
+.desk-findings li::marker, .desk-sources a { color: var(--accent); }
+.desk-sources, .desk-prompt { margin-top: 18px; border-top: 1px solid var(--card-border); padding-top: 15px; }
+.desk summary { font-weight: 600; cursor: pointer; }
+.desk-sources a, .desk-sources span { display: block; padding: 8px 0; }
+.desk-sources a:hover { text-decoration: underline; }
+.desk-prompt { background: var(--section-bg); border: 0; border-radius: 12px; padding: 16px 20px; }
+.desk-prompt blockquote { white-space: pre-line; font-size: 13px; line-height: 1.75; }
+.desk-label { background: var(--accent-soft); color: var(--accent); padding: 4px 12px; border-radius: 20px; font-size: 12px; }
+@media (max-width: 767px) {
+  .desk-grid, .desk-news, .desk-cases { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .desk-list, .desk-report { padding: 16px; }
+  .desk-scroll { max-height: 150px; }
+  .desk .overview-heading { display: block; }
+  .desk label { display: block; margin-top: 12px; }
+  .desk .overview-stat { padding: 12px 8px; }
+  .desk .overview-stat-label { font-size: 10px; }
+}

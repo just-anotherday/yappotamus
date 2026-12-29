@@ -1,0 +1,277 @@
+name: Stocks news ingestion
+
+on:
+  schedule:
+    # Hourly baseline preserves overnight and weekend coverage.
+    - cron: "0 * * * *"
+    # Extra weekday quarter-hours span both EDT and EST active windows.
+    # Midnight UTC belongs to the following UTC day during EST, so it uses
+    # Tuesday-Saturday while the remaining hours use Monday-Friday.
+    # The application applies the authoritative America/New_York guard.
+    - cron: "15,30,45 8-23 * * 1-5"
+    - cron: "15,30,45 0 * * 2-6"
+  workflow_dispatch:
+
+concurrency:
+  group: production-news-ingestion
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Trigger one-shot ingestion
+        env:
+          STOCKS_API_URL: ${{ secrets.STOCKS_API_URL }}
+          STOCKS_INTERNAL_JOB_TOKEN: ${{ secrets.STOCKS_INTERNAL_JOB_TOKEN }}
+          FORCE_NEWS_INGEST: ${{ github.event_name == 'workflow_dispatch' }}
+          NEWS_TRIGGER_SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          test -n "$STOCKS_API_URL"
+          test -n "$STOCKS_INTERNAL_JOB_TOKEN"
+
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+
+          print_response_body() {
+            local body_file="$1"
+            local body_size
+            if [ ! -s "$body_file" ]; then
+              echo "response_body_bytes=0"
+              echo "body | <empty response body>"
+              return
+            fi
+            body_size="$(wc -c < "$body_file")"
+            body_size="${body_size//[[:space:]]/}"
+            echo "response_body_bytes=$body_size"
+            if [ "$body_size" -le 8192 ]; then
+              sed 's/^/body | /' "$body_file"
+            else
+              {
+                head -c 4096 "$body_file"
+                printf '\n... response body truncated (%s bytes total) ...\n' "$body_size"
+                tail -c 4096 "$body_file"
+              } | sed 's/^/body | /'
+            fi
+            printf '\n'
+          }
+
+          is_transient_gateway_status() {
+            case "$1" in
+              000|408|429|500|502|503|504) return 0 ;;
+              *) return 1 ;;
+            esac
+          }
+
+          health_retry_delay_seconds="${NEWS_INGEST_HEALTH_RETRY_DELAY_SECONDS:-10}"
+          case "$health_retry_delay_seconds" in
+            ''|*[!0-9]*)
+              echo "NEWS_INGEST_HEALTH_RETRY_DELAY_SECONDS must be a non-negative integer"
+              exit 1
+              ;;
+          esac
+
+          wake_url="${STOCKS_API_URL%/}/health/live"
+          wake_started=$SECONDS
+          wake_limit=180
+          rate_delay=30
+          render_wake_error=false
+          wake_attempt=1
+          while true; do
+            wake_request_timeout=$((wake_started + wake_limit - SECONDS))
+            if [ "$wake_request_timeout" -le 0 ]; then
+              echo "phase=wake outcome=timeout hard_limit_seconds=$wake_limit"
+              if [ "$wake_status" = "429" ]; then
+                echo "::error title=Stocks API rate limited::HTTP 429 persisted during wake. No ingestion POST was sent."
+              elif [ "$render_wake_error" = true ]; then
+                echo "::error title=Stocks API unavailable::Render reported hibernate-wake-error during startup. Check https://status.render.com/ and service events. No ingestion POST was sent."
+              fi
+              exit 1
+            fi
+            if [ "$wake_request_timeout" -gt 15 ]; then
+              wake_request_timeout=15
+            fi
+            : > "$response_file"
+            if wake_result="$(curl --fail-with-body --show-error --silent \
+              --output "$response_file" --write-out '%{http_code}:%header{x-render-routing}:%header{retry-after}' \
+              --connect-timeout 15 --max-time "$wake_request_timeout" \
+              --request GET "$wake_url")"; then
+              wake_curl_exit=0
+            else
+              wake_curl_exit=$?
+            fi
+            wake_status="${wake_result%%:*}"
+            wake_status="${wake_status:-000}"
+            # Allow one longer wake window while reserving time for readiness and the 780s POST.
+            if [[ "$wake_result" == 503:hibernate-wake-error:* ]]; then
+              render_wake_error=true
+              wake_limit=300
+              echo "phase=wake render_routing=hibernate-wake-error hard_limit_seconds=$wake_limit"
+            fi
+            echo "phase=wake attempt=$wake_attempt curl_exit=$wake_curl_exit http_status=$wake_status"
+            if [ "$wake_status" != "429" ]; then
+              echo "phase=wake response_body:"
+              print_response_body "$response_file"
+            fi
+
+            if [ "$wake_curl_exit" -eq 0 ] \
+              && [ "$wake_status" = "200" ] \
+              && grep -Eq '"status"[[:space:]]*:[[:space:]]*"healthy"' "$response_file"; then
+              echo "phase=wake outcome=process_reachable"
+              break
+            fi
+
+            if [ "$wake_status" != "200" ] \
+              && ! is_transient_gateway_status "$wake_status"; then
+              echo "phase=wake outcome=permanent_http_failure http_status=$wake_status"
+              exit 1
+            fi
+            wake_sleep="$health_retry_delay_seconds"
+            if [ "$wake_status" = "429" ]; then
+              # Slow down instead of repeatedly requesting a gateway challenge page.
+              wake_limit=300
+              retry_after="${wake_result#*:*:}"
+              if [[ "$retry_after" =~ ^[0-9]{1,9}$ ]]; then
+                if (( 10#$retry_after > rate_delay )); then
+                  rate_delay=$((10#$retry_after))
+                fi
+              elif [ -n "$retry_after" ]; then
+                # A date or unknown delay must not cause an early retry.
+                rate_delay=$wake_limit
+              fi
+              wake_sleep=$rate_delay
+              echo "phase=wake outcome=rate_limited backoff_seconds=$wake_sleep"
+              rate_delay=$((rate_delay * 2))
+              if [ "$rate_delay" -gt 120 ]; then rate_delay=120; fi
+            elif [ "$wake_status" = "200" ]; then
+              echo "phase=wake outcome=unexpected_gateway_body"
+            else
+              echo "phase=wake outcome=render_gateway_or_transport_unavailable"
+            fi
+            wake_remaining=$((wake_started + wake_limit - SECONDS))
+            if [ "$wake_sleep" -gt "$wake_remaining" ]; then
+              wake_sleep="$wake_remaining"
+            fi
+            if [ "$wake_sleep" -gt 0 ]; then
+              sleep "$wake_sleep"
+            fi
+            wake_attempt=$((wake_attempt + 1))
+          done
+
+          readiness_url="${STOCKS_API_URL%/}/health/ready"
+          readiness_attempt=1
+          while [ "$readiness_attempt" -le 3 ]; do
+            : > "$response_file"
+            readiness_status="000"
+            if readiness_status="$(curl --fail-with-body --show-error --silent \
+              --output "$response_file" --write-out '%{http_code}' \
+              --connect-timeout 5 --max-time 5 \
+              --request GET "$readiness_url")"; then
+              readiness_curl_exit=0
+            else
+              readiness_curl_exit=$?
+            fi
+            readiness_status="${readiness_status:-000}"
+            echo "phase=readiness attempt=$readiness_attempt/3 curl_exit=$readiness_curl_exit http_status=$readiness_status"
+            echo "phase=readiness response_body:"
+            print_response_body "$response_file"
+
+            if [ "$readiness_curl_exit" -eq 0 ] \
+              && [ "$readiness_status" = "200" ] \
+              && grep -Eq '"status"[[:space:]]*:[[:space:]]*"ready"' "$response_file"; then
+              echo "phase=readiness outcome=application_ready"
+              break
+            fi
+
+            if [ "$readiness_status" = "503" ] \
+              && grep -Eq '"status"[[:space:]]*:[[:space:]]*"not_ready"' "$response_file"; then
+              echo "phase=readiness outcome=application_database_not_ready"
+            elif [ "$readiness_status" != "200" ] \
+              && ! is_transient_gateway_status "$readiness_status"; then
+              echo "phase=readiness outcome=permanent_http_failure http_status=$readiness_status"
+              exit 1
+            else
+              echo "phase=readiness outcome=gateway_transport_or_unexpected_response"
+            fi
+
+            if [ "$readiness_attempt" -eq 3 ]; then
+              echo "phase=readiness outcome=failed attempts=3"
+              exit 1
+            fi
+            if [ "$health_retry_delay_seconds" -gt 0 ]; then
+              sleep "$health_retry_delay_seconds"
+            fi
+            readiness_attempt=$((readiness_attempt + 1))
+          done
+
+          endpoint="${STOCKS_API_URL%/}/internal/jobs/news-ingest"
+          if [ "$FORCE_NEWS_INGEST" = "true" ]; then
+            endpoint="${endpoint}?force=true"
+          elif [ "$NEWS_TRIGGER_SCHEDULE" = "0 * * * *" ]; then
+            endpoint="${endpoint}?trigger_kind=hourly"
+          else
+            endpoint="${endpoint}?trigger_kind=quarter_hour"
+          fi
+
+          : > "$response_file"
+          ingestion_status="000"
+          if ingestion_status="$(curl --fail-with-body --show-error --silent \
+            --output "$response_file" --write-out '%{http_code}' \
+            --connect-timeout 15 --max-time 780 \
+            --request POST \
+            --header "Authorization: Bearer $STOCKS_INTERNAL_JOB_TOKEN" \
+            "$endpoint")"; then
+            ingestion_curl_exit=0
+          else
+            ingestion_curl_exit=$?
+          fi
+          ingestion_status="${ingestion_status:-000}"
+          echo "phase=ingestion attempt=1/1 curl_exit=$ingestion_curl_exit http_status=$ingestion_status"
+          echo "phase=ingestion response_body:"
+          print_response_body "$response_file"
+
+          if [ "$ingestion_curl_exit" -ne 0 ]; then
+            if [ "$ingestion_status" = "424" ]; then
+              python - "$response_file" <<'PYTHON' || true
+          import json
+          from pathlib import Path
+          import sys
+
+          try:
+              payload = json.loads(Path(sys.argv[1]).read_bytes())
+          except (OSError, ValueError):
+              sys.exit(0)
+
+          if not isinstance(payload, dict):
+              sys.exit(0)
+          summary = payload.get("error", payload.get("detail"))
+          if not isinstance(summary, dict) or summary.get("status") != "partial":
+              sys.exit(0)
+          failures = summary.get("provider_failure_details")
+          if not isinstance(failures, dict) or not failures:
+              sys.exit(0)
+
+          failed_tickers = []
+          for ticker, failure in sorted(failures.items()):
+              outcome = failure.get("outcome") if isinstance(failure, dict) else None
+              failed_tickers.append(f"{ticker} ({outcome or 'unknown'})")
+          message = f"Failed to fetch news for {', '.join(failed_tickers)}."
+          escaped_message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=Stocks news ingestion partially failed::{escaped_message}")
+          PYTHON
+            fi
+            exit "$ingestion_curl_exit"
+          fi
+          if [ "$ingestion_status" != "200" ]; then
+            echo "phase=ingestion outcome=unexpected_http_status http_status=$ingestion_status"
+            exit 1
+          fi
+          if grep -Eq '"status"[[:space:]]*:[[:space:]]*"completed"' "$response_file"; then
+            echo "phase=ingestion outcome=completed"
+          elif grep -Eq '"status"[[:space:]]*:[[:space:]]*"skipped_cadence"' "$response_file"; then
+            echo "phase=ingestion outcome=skipped_cadence"
+          else
+            echo "phase=ingestion outcome=unexpected_response_body http_status=200"
+            exit 1
+          fi

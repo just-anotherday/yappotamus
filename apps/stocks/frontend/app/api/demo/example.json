@@ -1,0 +1,99 @@
+{
+  "fictional": true,
+  "prompts": {
+    "3.0": "Using only the fictional headlines supplied, identify changes in demand and explain one upside and one risk. Distinguish orders from completed sales.",
+    "review": "Check each claim against its cited source and flag any unsupported forecast."
+  },
+  "reports": [
+    {
+      "ticker": "PINE",
+      "summary": "A new distributor placed an order for 800 controllers. Pine has yet to confirm the shipment date.",
+      "bull": [
+        "The order adds a new retail channel."
+      ],
+      "bear": [
+        "The distributor can cancel if deliveries slip."
+      ],
+      "sources": [
+        {
+          "title": "Pine wins its first regional distribution order",
+          "url": null
+        },
+        {
+          "title": "Pine leaves the shipment schedule open",
+          "url": null
+        }
+      ],
+      "news": [
+        "A new distributor placed an order for 800 controllers.",
+        "Pine has yet to confirm the shipment date."
+      ],
+      "model": "Illustrative output",
+      "supplied": 2,
+      "date": "2026-01-13T00:00:00Z",
+      "sentiment": "Neutral",
+      "confidence": 54,
+      "version": "3.0"
+    },
+    {
+      "ticker": "BAY",
+      "summary": "Bay’s renewal rate rose from 79% to 84%. A rise in support costs offset part of the gain.",
+      "bull": [
+        "More customers are renewing their contracts."
+      ],
+      "bear": [
+        "Higher support costs can erode margins."
+      ],
+      "sources": [
+        {
+          "title": "Bay reports higher customer retention",
+          "url": null
+        },
+        {
+          "title": "Bay expands customer support operations",
+          "url": null
+        }
+      ],
+      "news": [
+        "Bay’s renewal rate rose from 79% to 84%.",
+        "A rise in support costs offset part of the gain."
+      ],
+      "model": "Illustrative output",
+      "supplied": 2,
+      "date": "2026-01-13T00:00:00Z",
+      "sentiment": "Bullish",
+      "confidence": 70,
+      "version": "3.0"
+    },
+    {
+      "ticker": "RIDGE",
+      "summary": "Ridge delayed its second factory opening by one quarter. The original plant is still operating at capacity.",
+      "bull": [
+        "Strong demand may absorb new capacity."
+      ],
+      "bear": [
+        "A delay could increase construction costs."
+      ],
+      "sources": [
+        {
+          "title": "Ridge moves its factory opening to spring",
+          "url": null
+        },
+        {
+          "title": "Ridge reports a full production schedule",
+          "url": null
+        }
+      ],
+      "news": [
+        "Ridge delayed its second factory opening by one quarter.",
+        "The original plant is still operating at capacity."
+      ],
+      "model": "Illustrative output",
+      "supplied": 2,
+      "date": "2026-01-13T00:00:00Z",
+      "sentiment": "Bearish",
+      "confidence": 65,
+      "version": "3.0"
+    }
+  ]
+}

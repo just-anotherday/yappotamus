@@ -1,0 +1,14 @@
+.market-container { width: 100%; max-width: 1280px; margin: 18px auto 0; padding: 0 28px; }
+.market-panel { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 12px; padding: 12px 16px; font-size: 14px; }
+.desk .market-panel { margin-bottom: 20px; }
+.market-panel summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+.market-panel p { color: var(--text-muted); margin-top: 8px; font-size: 13px; }
+.market-controls, .market-controls form, .market-controls > div { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.market-controls { justify-content: space-between; margin: 14px 0; }
+.market-panel .market-controls :is(input,select,button) { width: auto; min-width: 0; background: var(--card-bg); color: var(--text-primary); border: 1px solid var(--card-border); border-radius: 8px; padding: 8px 10px; margin: 0; font-size: 14px; }
+.market-panel .market-controls input { width: 86px; }
+.market-panel .market-controls button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+.market-controls button:disabled { opacity: .55; }
+.market-panel iframe { display: block; border: 0; border-radius: 9px; }
+.market-panel a { font-size: 12px; color: var(--accent); }
+@media (max-width: 680px) { .market-container { padding: 0 18px; } }

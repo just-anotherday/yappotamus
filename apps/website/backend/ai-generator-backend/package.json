@@ -1,0 +1,27 @@
+{
+  "name": "ai-generator-backend",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.3",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.6.0",
+    "node-fetch": "^3.3.2"
+  },
+  "overrides": {
+    "path-to-regexp": "^8.4.0"
+  }
+}
