@@ -180,7 +180,7 @@ export default function SupabaseAuthGate({ children }: { children: React.ReactNo
 
   if (checking) return <div role="status" className="session-loading"><span className="session-loading-mark">y<span>.</span></span><span className="button-spinner" /><span>Opening your workspace…</span></div>;
 
-  if (security) return <AccountSecurity required={security === 'verify'}
+  if (security) return <AccountSecurity key={account?.id} required={security === 'verify'}
     onClose={security === 'verify' ? signOut : () => setSecurity(null)} />;
 
   if (account) return <SessionControlsContext.Provider value={{ signOut, busy,

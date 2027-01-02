@@ -1,5 +1,6 @@
+import { passkeyLabel, readPasskeyStatus } from '../../../../../packages/shared/src/passkeyStatus'
 import { supabase } from '../../lib/supabase'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import Footer from '../Footer'
 import type { BoardType } from '../../types/boards'
 import { BoardTypeSelector } from './BoardTypeSelector'
@@ -62,7 +63,6 @@ export function OrganizerShell({
   children,
   fatalError,
 }: OrganizerShellProps) {
-  const [passkeyStatus, setPasskeyStatus] = useState('')
   return (
     <div className="app-shell flex min-h-screen flex-col">
       <header className="app-header backdrop-blur">
@@ -86,20 +86,7 @@ export function OrganizerShell({
             {userEmail && <NotificationBell />}
             <div className="min-w-0 text-right">
               <p className="max-w-44 truncate text-xs text-stone-500 dark:text-stone-400">{userEmail}</p>
-              {userEmail && import.meta.env.VITE_PASSKEYS_ENABLED === 'true' && <>
-                <button type="button" className="mr-3 text-xs underline" disabled={passkeyStatus === 'Registering…'}
-                  onClick={async () => {
-                    setPasskeyStatus('Registering…')
-                    try {
-                      const { error } = await supabase.auth.registerPasskey()
-                      if (error) throw error
-                      setPasskeyStatus('Passkey registered.')
-                    } catch {
-                      setPasskeyStatus('Unable to register passkey. Please try again.')
-                    }
-                  }}>Add passkey</button>
-                <p role="status" className="text-xs">{passkeyStatus}</p>
-              </>}
+              {userEmail && import.meta.env.VITE_PASSKEYS_ENABLED === 'true' && <PasskeySettings key={userEmail} />}
               <button
                 type="button"
                 onClick={onSignOut}
@@ -127,4 +114,48 @@ export function OrganizerShell({
       <Footer />
     </div>
   )
+}
+
+function PasskeySettings() {
+  const auth = supabase.auth
+  const [count, setCount] = useState<number | null>()
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true)
+    setFailed(false)
+    try {
+      await action()
+    } catch {
+      setFailed(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    void readPasskeyStatus(auth).then(value => {
+      if (active) setCount(value)
+    })
+    return () => { active = false }
+  }, [auth])
+
+  async function update() {
+    if (count !== null) {
+      const { error } = await auth.registerPasskey()
+      if (error) throw error
+    }
+    setCount(await readPasskeyStatus(auth))
+  }
+
+  return <>
+    <p role="status" className="text-xs">{passkeyLabel(count)}</p>
+    <button type="button" className="mr-3 text-xs underline" disabled={busy || count === undefined}
+      onClick={() => run(update)}>
+      {count === null ? 'Retry status check' : count ? 'Add another passkey' : 'Add passkey'}
+    </button>
+    {failed && <p role="alert" className="text-xs">Unable to register passkey. Please try again.</p>}
+  </>
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { passkeyLabel, readPasskeyStatus } from '../../../../packages/shared/src/passkeyStatus';
 import { useEffect, useState } from 'react';
 import { getSupabaseAuth } from '@/lib/supabaseAuth';
 
@@ -73,11 +74,7 @@ export default function AccountSecurity({ required, onClose }: {
           {required ? 'Use authenticator' : 'Set up or verify authenticator'}
         </button>
         {!required && process.env.NEXT_PUBLIC_PASSKEYS_ENABLED === 'true' &&
-          <button className="underline" onClick={() => run(async () => {
-            const { error } = await auth.registerPasskey();
-            if (error) throw error;
-            setMessage('Passkey registered.');
-          })}>Add a passkey</button>}
+          <PasskeySettings run={run} />}
       </>}
       {factor && <form className="space-y-4" onSubmit={event => {
         event.preventDefault();
@@ -103,4 +100,33 @@ export default function AccountSecurity({ required, onClose }: {
       })}>{required ? 'Sign out' : 'Back to workspace'}</button>
     </fieldset>
   </main>;
+}
+
+function PasskeySettings({ run }: { run: (action: () => Promise<void>) => Promise<void> }) {
+  const auth = getSupabaseAuth().auth
+  const [count, setCount] = useState<number | null>()
+
+  useEffect(() => {
+    let active = true
+    void readPasskeyStatus(auth).then(value => {
+      if (active) setCount(value)
+    })
+    return () => { active = false }
+  }, [auth])
+
+  async function update() {
+    if (count !== null) {
+      const { error } = await auth.registerPasskey()
+      if (error) throw error
+    }
+    setCount(await readPasskeyStatus(auth))
+  }
+
+  return <section className="space-y-2 border-t pt-4">
+    <p role="status" className="font-semibold">{passkeyLabel(count)}</p>
+    <button type="button" className="underline" disabled={count === undefined}
+      onClick={() => run(update)}>
+      {count === null ? 'Retry status check' : count ? 'Add another passkey' : 'Add a passkey'}
+    </button>
+  </section>
 }
