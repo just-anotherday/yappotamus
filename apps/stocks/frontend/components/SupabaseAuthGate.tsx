@@ -15,7 +15,7 @@ const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim();
 const publicAccess = process.env.NEXT_PUBLIC_MEMBER_ACCESS_ENABLED === 'true';
 
 export default function SupabaseAuthGate({ children }: { children: React.ReactNode }) {
-  const [account, setAccount] = useState<{ id: string; role: 'member' | 'owner' } | null>(null);
+  const [account, setAccount] = useState<{ id: string; email?: string; role: 'member' | 'owner' } | null>(null);
   const [registering, setRegistering] = useState(false);
   const [notice, setNotice] = useState('');
   const [checking, setChecking] = useState(true);
@@ -80,7 +80,7 @@ export default function SupabaseAuthGate({ children }: { children: React.ReactNo
             if (active && current === generation.current) {
               verified = true;
               verifiedUserId = session.user.id;
-              setAccount({ id: result.id, role: result.role });
+              setAccount({ id: result.id, email: session.user.email, role: result.role });
               setRegistering(false);
               setNotice('');
               setError(null);
@@ -180,7 +180,7 @@ export default function SupabaseAuthGate({ children }: { children: React.ReactNo
 
   if (checking) return <div role="status" className="session-loading"><span className="session-loading-mark">y<span>.</span></span><span className="button-spinner" /><span>Opening your workspace…</span></div>;
 
-  if (security) return <AccountSecurity key={account?.id} required={security === 'verify'}
+  if (security) return <AccountSecurity key={account?.id} email={account?.email} required={security === 'verify'}
     onClose={security === 'verify' ? signOut : () => setSecurity(null)} />;
 
   if (account) return <SessionControlsContext.Provider value={{ signOut, busy,

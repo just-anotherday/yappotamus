@@ -4,7 +4,8 @@ import { passkeyLabel, readPasskeyStatus } from '../../../../packages/shared/src
 import { useEffect, useState } from 'react';
 import { getSupabaseAuth } from '@/lib/supabaseAuth';
 
-export default function AccountSecurity({ required, onClose }: {
+export default function AccountSecurity({ required, email, onClose }: {
+  email?: string;
   required: boolean;
   onClose: () => void;
 }) {
@@ -66,6 +67,7 @@ export default function AccountSecurity({ required, onClose }: {
 
   return <main className="mx-auto my-16 max-w-md space-y-5 rounded-xl border p-6">
     <h1 className="text-xl font-semibold">{required ? 'Verify your sign-in' : 'Account security'}</h1>
+    {!required && email && <p className="break-all text-sm">Signed in as <strong>{email}</strong></p>}
     <fieldset disabled={busy} className="space-y-4">
       {!factor && <>
         <p role="status" className="font-semibold">{status}</p>
@@ -105,6 +107,7 @@ export default function AccountSecurity({ required, onClose }: {
 function PasskeySettings({ run }: { run: (action: () => Promise<void>) => Promise<void> }) {
   const auth = getSupabaseAuth().auth
   const [count, setCount] = useState<number | null>()
+  const [notice, setNotice] = useState('')
 
   useEffect(() => {
     let active = true
@@ -115,15 +118,28 @@ function PasskeySettings({ run }: { run: (action: () => Promise<void>) => Promis
   }, [auth])
 
   async function update() {
-    if (count !== null) {
+    setNotice('')
+    if (count === null) {
+      setCount(await readPasskeyStatus(auth))
+      return
+    }
+    try {
       const { error } = await auth.registerPasskey()
       if (error) throw error
+    } catch {
+      // A failed response can still follow a successful save. Check before suggesting another attempt.
+      const current = await readPasskeyStatus(auth)
+      setCount(current)
+      if (current === null) setNotice('Check your connection and retry the status check before adding another passkey.')
+      else if (count !== undefined && current <= count) setNotice('No new passkey confirmed for this account. Check your connection and try again. You can choose another device or password manager.')
+      return
     }
     setCount(await readPasskeyStatus(auth))
   }
 
   return <section className="space-y-2 border-t pt-4">
     <p role="status" className="font-semibold">{passkeyLabel(count)}</p>
+    {notice && <p role="alert" className="text-sm">{notice}</p>}
     <button type="button" className="underline" disabled={count === undefined}
       onClick={() => run(update)}>
       {count === null ? 'Retry status check' : count ? 'Add another passkey' : 'Add a passkey'}
