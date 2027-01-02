@@ -165,6 +165,23 @@ export default function Login({ link, onContinue }: { link: LinkStatus; onContin
             {mode === 'signin' && <button type="button" className={linkStyle}
               onClick={() => switchMode('forgot')}>Forgot password?</button>}
             {captcha && <Turnstile key={mode + challenge} siteKey={siteKey} onToken={setToken} />}
+            {mode === 'signin' && import.meta.env.VITE_PASSKEYS_ENABLED === 'true' &&
+              <button type="button" className={linkStyle} disabled={loading || Boolean(captcha && !token)}
+                onClick={async () => {
+                  clearFeedback()
+                  setLoading(true)
+                  try {
+                    const { error } = await supabase.auth.signInWithPasskey({ options: { captchaToken: token } })
+                    if (error) throw error
+                    onContinue()
+                  } catch {
+                    setError('Passkey sign-in failed. Try again or use your password.')
+                  } finally {
+                    setLoading(false)
+                    setToken(undefined)
+                    setChallenge(value => value + 1)
+                  }
+                }}>Sign in with a passkey</button>}
             {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
             {notice && <p role="status" className="text-sm text-green-800 dark:text-green-300">{notice}</p>}
             <button type="submit" disabled={loading || Boolean(captcha && !token)}

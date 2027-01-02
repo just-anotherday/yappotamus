@@ -12,6 +12,7 @@ import logging
 import re
 
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
@@ -33,8 +34,22 @@ DATABASE_URL = settings.DATABASE_URL or "postgresql+asyncpg://postgres:postgres@
 if DATABASE_URL.startswith("postgresql://") and "+psycopg" not in DATABASE_URL and "+asyncpg" not in DATABASE_URL:
     DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://", 1)
 
+
+def secure_database_url(dsn: str):
+    """Require TLS for hosted Supabase, preserving stricter certificate checks."""
+    url = make_url(dsn)
+    host = (url.host or "").lower().rstrip(".")
+    if not host.endswith((".supabase.co", ".supabase.com")):
+        return url
+    # asyncpg accepts ssl, libpq drivers use sslmode.
+    option = "ssl" if url.drivername.endswith("+asyncpg") else "sslmode"
+    modes = (url.query.get("ssl"), url.query.get("sslmode"))
+    mode = next((value for value in ("verify-full", "verify-ca") if value in modes), "require")
+    return url.difference_update_query(["ssl", "sslmode"]).update_query_dict({option: mode})
+
+
 engine = create_async_engine(
-    DATABASE_URL,
+    secure_database_url(DATABASE_URL),
     echo=False,
     pool_size=settings.DB_POOL_SIZE,         # deployment-safe default via DB_POOL_SIZE env var
     max_overflow=settings.DB_MAX_OVERFLOW,    # deployment-safe default via DB_MAX_OVERFLOW env var

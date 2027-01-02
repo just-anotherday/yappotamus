@@ -48,6 +48,7 @@ function HeaderContent({ demo, member }: HeaderProps) {
         <span className="account-divider" />
         <ThemeToggle />
         {demo && <Link href="/" className="workspace-signout">Exit demo</Link>}
+        {session?.security && <button type="button" className="workspace-signout" onClick={session.security}>Security</button>}
         {session && <button className="workspace-signout" type="button" onClick={session.signOut} disabled={session.busy} aria-label="Sign out of your workspace"><AppIcon name="logout" width={17} height={17} /><span>{session.busy ? 'Signing out…' : 'Sign out'}</span></button>}
       </div>
     </div>

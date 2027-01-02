@@ -9,6 +9,9 @@ Usage:
     app.include_router(some_router, dependencies=[Depends(verify_app_access_token)])
 """
 
+import base64
+import binascii
+import json
 import secrets
 import httpx
 
@@ -35,6 +38,17 @@ def is_valid_access_token(token: str) -> bool:
         matched = matched or comparison
 
     return matched
+
+
+def _has_second_factor(token: str, user_id: str) -> bool:
+    """Read assurance only after Supabase has verified this exact bearer token."""
+    try:
+        _, payload, _ = token.split(".")
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        return (isinstance(claims, dict) and claims.get("sub") == user_id
+                and claims.get("aal") == "aal2")
+    except (ValueError, binascii.Error, UnicodeError, RecursionError):
+        return False
 
 
 async def _verified_account(token: str) -> dict:
@@ -71,7 +85,13 @@ async def _verified_account(token: str) -> dict:
         raise HTTPException(status_code=503, detail="Authentication service unavailable")
     if user.get("is_anonymous", False):
         raise HTTPException(status_code=403, detail="Anonymous sessions are not supported")
-    if user["id"] == settings.SUPABASE_ALLOWED_USER_ID:
+    owner = user["id"] == settings.SUPABASE_ALLOWED_USER_ID
+    enrolled = any(factor.get("status") == "verified" for factor in user.get("factors") or [])
+    if owner and settings.REQUIRE_OWNER_MFA and not enrolled:
+        raise HTTPException(status_code=403, detail="Owner MFA enrollment required")
+    if enrolled and not _has_second_factor(token, user["id"]):
+        raise HTTPException(status_code=403, detail="MFA verification required")
+    if owner:
         return {"role": "owner", "id": user["id"]}
     if not settings.MEMBER_ACCESS_ENABLED or not user.get("email") or not user.get("email_confirmed_at"):
         raise HTTPException(status_code=403, detail="A verified account with member access is required")

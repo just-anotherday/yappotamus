@@ -28,7 +28,7 @@ if config.config_file_name is not None:
 # Import ALL models so Alembic can autogenerate against the full schema.
 # Order matters: each import must register its table on Base.metadata.
 # ---------------------------------------------------------------------
-from backend.config.database import Base, DATABASE_URL
+from backend.config.database import Base, DATABASE_URL, secure_database_url
 from backend.models.member_workspace import workspaces  # noqa: F401
 from backend.models.news import NewsArticle  # noqa: F401
 from backend.models.news_ingestion_state import NewsIngestionState  # noqa: F401
@@ -88,7 +88,7 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode using async engine."""
     connectable = create_async_engine(
-        DATABASE_URL,
+        secure_database_url(DATABASE_URL),
         poolclass=pool.NullPool,
     )
 

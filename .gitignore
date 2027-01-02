@@ -61,3 +61,5 @@ packages/**/package-lock.json
 # Local Codex worktree checkouts
 /.codex/repair-worktrees/
 /.worktrees/
+
+/supabase/.temp/

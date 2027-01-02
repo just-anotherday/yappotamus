@@ -16,10 +16,12 @@ interface LoginScreenProps {
   error: string | null;
   registering?: boolean;
   notice?: string;
+  challenge?: React.ReactNode;
+  awaitingChallenge?: boolean;
   toggleMode?: () => void;
 }
 
-export default function LoginScreen({ email, password, onEmailChange, onPasswordChange, onSubmit, busy, error, registering, notice, toggleMode }: LoginScreenProps) {
+export default function LoginScreen({ email, password, onEmailChange, onPasswordChange, onSubmit, busy, error, registering, notice, challenge, awaitingChallenge, toggleMode }: LoginScreenProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
 
@@ -55,9 +57,10 @@ export default function LoginScreen({ email, password, onEmailChange, onPassword
           <label htmlFor="login-password">Password</label>
           <div className="login-input-wrap"><AppIcon name="lock" width={18} height={18} /><input id="login-password" type={showPassword ? 'text' : 'password'} autoComplete={registering ? 'new-password' : 'current-password'} minLength={registering ? 8 : undefined} required value={password} onChange={e => onPasswordChange(e.target.value)} onKeyUp={e => setCapsLock(e.getModifierState('CapsLock'))} onKeyDown={e => setCapsLock(e.getModifierState('CapsLock'))} onBlur={() => setCapsLock(false)} placeholder="Enter your password" disabled={busy} aria-describedby={capsLock ? 'caps-lock-warning' : undefined} /><button type="button" className="password-visibility" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}><AppIcon name={showPassword ? 'eyeOff' : 'eye'} width={18} height={18} /></button></div>
           {capsLock && <p id="caps-lock-warning" role="status" className="login-field-hint">Caps Lock is on.</p>}
+          {challenge}
           {notice && <p role="status" className="mt-3 text-sm">{notice}</p>}
           {error && <div role="alert" className="login-error">{error}</div>}
-          <button type="submit" disabled={busy || !email.trim() || !password} className="login-submit">{busy ? <><span className="button-spinner" /> Working…</> : <>{registering ? 'Create account' : 'Open my workspace'} <AppIcon name="arrow" width={18} height={18} /></>}</button>
+          <button type="submit" disabled={busy || awaitingChallenge || !email.trim() || !password} className="login-submit">{busy ? <><span className="button-spinner" /> Working…</> : <>{registering ? 'Create account' : 'Open my workspace'} <AppIcon name="arrow" width={18} height={18} /></>}</button>
         </form>
         <div className="mt-5 flex justify-between gap-2 text-sm">
           {toggleMode && <button type="button" disabled={busy} onClick={toggleMode}>{registering ? 'Back to sign in' : 'Create account'}</button>}

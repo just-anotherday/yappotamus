@@ -209,6 +209,7 @@ causes the custom domain to return a 404 instead of invoking Next.js.
 | `NEXT_PUBLIC_API_BASE` | **Yes** | `https://yapvibes-stocks-api.onrender.com` |
 | `NEXT_PUBLIC_WS_URL` | No | Optional override; normally derived as `wss://yapvibes-stocks-api.onrender.com/ws` |
 | `NEXT_PUBLIC_AUTH_PROVIDER` | **Yes** for private login | Set `supabase`, matching the backend. |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | **Yes** for CAPTCHA | Public site key for the YapVibes Stocks widget in `.env.production`. Configure the matching secret only in Supabase Auth after verifying the deployed widget. |
 | `NEXT_PUBLIC_SUPABASE_URL` | **Yes** for private login | Same project URL as backend `SUPABASE_URL`. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | **Yes** for private login | Public project key; follow `docs/supabase-login.md`. |
 

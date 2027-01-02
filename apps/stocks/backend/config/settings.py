@@ -138,6 +138,10 @@ class Settings:
         return os.getenv("SUPABASE_PUBLISHABLE_KEY", "").strip()
 
     @property
+    def REQUIRE_OWNER_MFA(self) -> bool:
+        return os.getenv("REQUIRE_OWNER_MFA", "false").strip().lower() in {"1", "true", "yes"}
+
+    @property
     def SUPABASE_ALLOWED_USER_ID(self) -> str:
         return os.getenv("SUPABASE_ALLOWED_USER_ID", "").strip()
 

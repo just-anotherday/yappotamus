@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { supabase } from '../../lib/supabase'
+import { useState, type ReactNode } from 'react'
 import Footer from '../Footer'
 import type { BoardType } from '../../types/boards'
 import { BoardTypeSelector } from './BoardTypeSelector'
@@ -61,6 +62,7 @@ export function OrganizerShell({
   children,
   fatalError,
 }: OrganizerShellProps) {
+  const [passkeyStatus, setPasskeyStatus] = useState('')
   return (
     <div className="app-shell flex min-h-screen flex-col">
       <header className="app-header backdrop-blur">
@@ -84,6 +86,20 @@ export function OrganizerShell({
             {userEmail && <NotificationBell />}
             <div className="min-w-0 text-right">
               <p className="max-w-44 truncate text-xs text-stone-500 dark:text-stone-400">{userEmail}</p>
+              {userEmail && import.meta.env.VITE_PASSKEYS_ENABLED === 'true' && <>
+                <button type="button" className="mr-3 text-xs underline" disabled={passkeyStatus === 'Registering…'}
+                  onClick={async () => {
+                    setPasskeyStatus('Registering…')
+                    try {
+                      const { error } = await supabase.auth.registerPasskey()
+                      if (error) throw error
+                      setPasskeyStatus('Passkey registered.')
+                    } catch {
+                      setPasskeyStatus('Unable to register passkey. Please try again.')
+                    }
+                  }}>Add passkey</button>
+                <p role="status" className="text-xs">{passkeyStatus}</p>
+              </>}
               <button
                 type="button"
                 onClick={onSignOut}

@@ -117,13 +117,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     password: string,
     captchaToken?: string,
   ): Promise<AuthActionResult> => {
-    const { data, error: signUpError, duplicate } = await signUpWithEmail(
+    const { data, error: signUpError } = await signUpWithEmail(
       supabase.auth, email, password, window.location.origin, captchaToken,
     )
-    if (duplicate || signUpError) {
-      const safeError = duplicate
-        ? 'An account already exists for this email address. Please sign in.'
-        : safeAuthError(signUpError)
+    if (signUpError) {
+      const safeError = safeAuthError(signUpError)
       setError(safeError)
       return { user: null, session: null, error: safeError }
     }

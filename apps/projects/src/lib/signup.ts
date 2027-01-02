@@ -20,5 +20,9 @@ export async function signUpWithEmail(
     || /already registered/i.test(error?.message ?? '')
     || (!error && !data.session && data.user?.identities?.length === 0)
 
-  return { data, error, duplicate }
+  // Keep confirmation-only responses identical, including masked duplicates.
+  if (duplicate || (!error && !data.session)) {
+    return { data: { user: null, session: null }, error: null }
+  }
+  return { data, error }
 }

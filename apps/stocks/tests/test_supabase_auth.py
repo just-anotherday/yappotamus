@@ -112,3 +112,24 @@ def test_missing_or_invalid_configuration_fails_startup(monkeypatch, name, value
     monkeypatch.setenv(name, value)
     with pytest.raises(EnvironmentError):
         Settings().validate()
+
+
+@pytest.mark.parametrize("aal,subject,enrolled,required,expected", [
+    ("aal1", OWNER, True, False, 403),
+    ("aal2", OWNER, True, True, 200),
+    ("aal2", "wrong", True, True, 403),
+    ("aal1", OWNER, False, True, 403),
+    ("aal1", OWNER, False, False, 200),
+])
+def test_owner_assurance(monkeypatch, aal, subject, enrolled, required, expected):
+    import json
+    monkeypatch.setenv("REQUIRE_OWNER_MFA", str(required))
+    payload = base64.urlsafe_b64encode(json.dumps({"aal": aal, "sub": subject}).encode()).decode().rstrip("=")
+    token = f"header.{payload}.signature"
+    user = {"id": OWNER, "factors": [{"status": "verified" if enrolled else "unverified"}]}
+    with patch("backend.auth.httpx.AsyncClient.get", new_callable=AsyncMock) as get:
+        get.return_value = httpx.Response(200, json=user)
+        result = auth_client().get("/protected", headers={"Authorization": f"Bearer {token}"})
+        assert result.status_code == expected
+        get.return_value = httpx.Response(401, json={})
+        assert auth_client().get("/protected", headers={"Authorization": f"Bearer {token}"}).status_code == 401
