@@ -18,12 +18,13 @@ export default function AccountSecurity({ required, onClose }: {
     let active = true;
     void auth.mfa.listFactors().then(({ data, error }) => {
       if (error) throw error;
+      if (active && required && data.totp.length) setFactor({ id: data.totp[0].id });
       if (active) setStatus(data.totp.length ? 'Authenticator enabled' : 'No verified authenticator');
     }).catch(() => {
       if (active) setStatus('Unable to check authenticator status.');
     });
     return () => { active = false; };
-  }, [auth]);
+  }, [auth, required]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);

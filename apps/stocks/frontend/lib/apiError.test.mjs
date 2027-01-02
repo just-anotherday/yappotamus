@@ -7,7 +7,17 @@ import {
   networkApiError,
   normalizeFetchError,
   requireOk,
+  requiresMfaVerification,
 } from './apiError.ts';
+
+test('only an MFA challenge from the verification endpoint prompts for a code', async () => {
+  for (const key of ['error', 'detail']) {
+    const body = JSON.stringify({ [key]: 'MFA verification required', status_code: 403 });
+    await assert.rejects(requireOk(response(body, 403)), requiresMfaVerification);
+    assert.equal(requiresMfaVerification(await apiErrorFromResponse(response(body, 401))), false);
+  }
+  assert.equal(requiresMfaVerification(new ApiError('Owner access required', 403)), false);
+});
 
 function response(body, status = 400, contentType = 'application/json') {
   return new Response(body, {

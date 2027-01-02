@@ -95,6 +95,10 @@ export async function requireOk(
   return response;
 }
 
+export function requiresMfaVerification(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 403 && error.message === 'MFA verification required';
+}
+
 export function networkApiError(cause: unknown): ApiError {
   if (cause instanceof ApiError) return cause;
   return new ApiError(

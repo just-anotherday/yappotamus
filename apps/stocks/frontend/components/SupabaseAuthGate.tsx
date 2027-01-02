@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getSupabaseAuth } from '@/lib/supabaseAuth';
 import { AUTH_INVALID_EVENT, clearAppToken, setAppToken } from '@/lib/apiFetch';
-import { requireOk } from '@/lib/apiError';
+import { requireOk, requiresMfaVerification } from '@/lib/apiError';
 import { API_BASE } from '@/lib/serviceUrls';
 import LoginScreen from '@/components/LoginScreen';
 import { SessionControlsContext } from '@/components/SessionControls';
@@ -71,14 +71,6 @@ export default function SupabaseAuthGate({ children }: { children: React.ReactNo
               headers: { Authorization: `Bearer ${session.access_token}` },
               cache: 'no-store',
             });
-            if (response.status === 403 &&
-                (await response.clone().json()).detail === 'MFA verification required') {
-              if (active && current === generation.current) {
-                clearAppToken();
-                setSecurity('verify');
-              }
-              return;
-            }
             await requireOk(response, 'Unable to verify your account. Please try again.');
             const result = await response.json();
             if (result.authenticated !== true || result.id !== session.user.id ||
@@ -97,6 +89,12 @@ export default function SupabaseAuthGate({ children }: { children: React.ReactNo
             if (active && current === generation.current) {
               clearAppToken();
               setAccount(null);
+              if (requiresMfaVerification(err)) {
+                setPassword('');
+                setError(null);
+                setSecurity('verify');
+                return;
+              }
               setError(err instanceof Error ? err.message : 'Unable to verify your account.');
             }
           } finally {
